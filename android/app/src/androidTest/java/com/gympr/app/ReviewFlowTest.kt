@@ -89,18 +89,21 @@ class ReviewFlowTest {
         } as ApiService
         ui.setContent { GymprTheme { GymprNavGraph(api) } }
         awaitText("GymPR")
-        ui.onNodeWithText("New to GymPR? Create an account").performClick()
+        ui.onNodeWithText("New to GymPR? Create an account").performScrollTo().assertIsDisplayed().performClick()
+        awaitText("Join GymPR")
         val password = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         ui.onNode(password).assertExists()
-        ui.onNodeWithText("Log in", substring = true).performClick()
+        ui.onNodeWithText("Already a member? Log in").performScrollTo().assertIsDisplayed().performClick()
+        awaitText("New to GymPR? Create an account")
         ui.onNodeWithContentDescription("Email address").performTextInput(user.email)
         ui.onNode(password).performTextInput("test-password")
-        ui.onNodeWithTag("auth-submit").performClick()
+        ui.onNodeWithTag("auth-submit").performScrollTo().assertIsDisplayed().performClick()
         awaitText("Tester")
         ui.onNodeWithContentDescription("Notifications and reminders").performClick()
         awaitText("Save reminder")
         ui.onNodeWithText("Progress").performClick()
         ui.waitUntil(20000) { history.isNotEmpty() }
+        ui.onNodeWithText("Records").performClick()
         ui.onNodeWithText("No records yet", substring = true).assertDoesNotExist()
         ui.onNodeWithText("Your records").assertDoesNotExist()
         assertEquals(1, history.size)
@@ -110,6 +113,7 @@ class ReviewFlowTest {
         awaitText("Tester")
         ui.onNodeWithText("Progress").performClick()
         ui.waitUntil(20000) { history.isNotEmpty() }
+        ui.onNodeWithText("Records").performClick()
         history.remove().resumeWithException(java.io.IOException("offline"))
         awaitText("Try again")
         ui.onNodeWithText("No records yet", substring = true).assertDoesNotExist()
