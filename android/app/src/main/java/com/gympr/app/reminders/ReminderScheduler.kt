@@ -21,6 +21,7 @@ import java.util.Calendar
  */
 object ReminderScheduler {
 
+    const val ACCOUNT = "account_id"
     const val EXTRA_JSON = "reminder_json"
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -28,14 +29,14 @@ object ReminderScheduler {
     private const val INTERVAL_START_HOUR = 7
     private const val INTERVAL_END_HOUR = 22
 
-    fun scheduleAll(context: Context, reminders: List<Reminder>) {
-        reminders.filter { it.enabled }.forEach { schedule(context, it) }
+    fun scheduleAll(context: Context, reminders: List<Reminder>, accountId: String) {
+        reminders.filter { it.enabled }.forEach { schedule(context, it, accountId) }
     }
 
-    fun schedule(context: Context, reminder: Reminder) {
+    fun schedule(context: Context, reminder: Reminder, accountId: String) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val triggerAt = nextTriggerMillis(reminder)
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent(context, reminder))
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent(context, reminder, accountId))
     }
 
     fun cancel(context: Context, reminder: Reminder) {
@@ -43,8 +44,9 @@ object ReminderScheduler {
         alarmManager.cancel(pendingIntent(context, reminder))
     }
 
-    private fun pendingIntent(context: Context, reminder: Reminder): PendingIntent {
+    private fun pendingIntent(context: Context, reminder: Reminder, accountId: String? = null): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
+            putExtra(ACCOUNT, accountId)
             putExtra(EXTRA_JSON, json.encodeToString(Reminder.serializer(), reminder))
         }
         // The request code identifies the alarm (same id -> same alarm), so

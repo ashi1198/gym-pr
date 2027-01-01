@@ -1,25 +1,29 @@
-# GymPR release readiness
+# GymPR release checks
 
-This is an engineering baseline, not a declaration that GymPR is production-ready or a public open-source license grant. Keep the existing Kotlin/Compose and Express/Prisma architecture. No license is added; rights remain with their respective holders. Repository visibility and permissions are separate decisions.
+## Issue coverage
 
-## CI and delivery gates
+Compare this work with main at `62398a3`. The checks below are local evidence for review. Keep issues open until the corresponding acceptance checks pass on the intended environment.
 
-The CI workflow runs on pull requests and main pushes with read-only workflow permissions. It uses a disposable PostgreSQL service with test-only credentials, canonical migrations, Prisma generation, existing fake-database regression tests plus a real constraint/rollback/HTTP smoke test and a high-severity production-dependency audit. Android checks use the checked-in wrapper, the declared Java/SDK toolchain, lint, unit tests and debug assembly. The backend container is built and a non-root runtime and HTTP health endpoint checked. No runner accesses a production database, payment provider or secret.
+| Issue | Implementation and automated evidence | Follow-up before release |
+| --- | --- | --- |
+| [1](https://github.com/ashi1198/gym-pr/issues/1) | [Android endpoint validation](../android/app/build.gradle.kts), cleartext and backup exclusions, CI rejection of blank, HTTP and path origins | Set the reviewed HTTPS origin. Inspect the unsigned bundle and verify staging TLS. |
+| [2](https://github.com/ashi1198/gym-pr/issues/2) | [Session tests](../android/app/src/test/java/com/gympr/app/SessionTest.kt), [offline and revocation tests](../android/app/src/test/java/com/gympr/app/ReviewTest.kt), [API lifecycle tests](../backend/test/privacy.postgres.test.js). Password keyboard and masking apply on both forms. | Validate ingress limits and signing secret management. |
+| [3](https://github.com/ashi1198/gym-pr/issues/3) | One [canonical schema](../backend/prisma/schema.prisma), fresh deployment and drift gate, [legacy upgrade and rollback test](../backend/test/upgrade.postgres.test.js) | Rehearse the actual snapshot restore in staging. |
+| [4](https://github.com/ashi1198/gym-pr/issues/4) | [Access matrix](../backend/ACCESS.md), owner ID removed from discovery, [multi-account tests](../backend/test/privacy.postgres.test.js) and video denial tests | Review consent and identifiability of scores in small groups. |
+| [5](https://github.com/ashi1198/gym-pr/issues/5) | [Private upload and decisions](../backend/src/routes/proof.js), Android capture, owner playback and review, evidence state on best records. [Real MP4 test](../backend/test/workflows.postgres.test.js) covers denied access, upload, reuse and review. | Verify actual camera codecs and owner playback on hardware. Define storage quotas, cleanup, moderation and deletion policy. |
+| [6](https://github.com/ashi1198/gym-pr/issues/6) | [QR and date tests](../android/app/src/test/java/com/gympr/app/ReviewTest.kt), [unique local-day visits](../backend/src/routes/attendance.js), concurrent HTTP checks and bundled camera scanner | Scan a printed gym code on physical hardware. A static code does not verify presence. |
+| [7](https://github.com/ashi1198/gym-pr/issues/7) | [Internal reconciliation](../backend/src/lib/settlement.js) tested with simulated events, integer paise, stable plan and order IDs, concurrent replay, mismatch and refund checks | Live charging disabled. Select a provider, authenticate sandbox events and test reconciliation against the provider before considering enablement. |
+| [8](https://github.com/ashi1198/gym-pr/issues/8) | Booking contention, retry, cancellation, membership and capacity tests in [privacy](../backend/test/privacy.postgres.test.js). [Workflow tests](../backend/test/workflows.postgres.test.js) cover competing personal bests, optional gyms and recovery. | Repeat at expected traffic levels. |
+| [9](https://github.com/ashi1198/gym-pr/issues/9) | Account-scoped [DataStore](../android/app/src/main/java/com/gympr/app/data/LocalStore.kt), fresh navigation stacks and active-account reminder checks. [Device tests](../android/app/src/androidTest/java/com/gympr/app/ReviewFlowTest.kt) cover reopening, account separation and offline retry. | Logs stay local. Review the [legacy and retention policy](../backend/ACCESS.md) and exercise OS process death and reboot on devices. |
+| [10](https://github.com/ashi1198/gym-pr/issues/10) | [CI](../.github/workflows/ci.yml) includes real PostgreSQL tests, Android instrumentation, lint, build, audit and container smoke. App liveness and database readiness are separate. | Run hosted checks on the review branch. Configure monitoring, staging and protected signing credentials. |
+| [11](https://github.com/ashi1198/gym-pr/issues/11) | [Search](../backend/src/routes/gyms.js) filters before paging, uses stable tie breaks and exposes a continuation cursor. The [fixture](../backend/test/workflows.postgres.test.js) exercises 1,200 gyms and simultaneous nearby queries. | Benchmark with representative deployment hardware and production-sized data. |
 
-After checks succeed, manually dispatch the workflow on main to build an **unsigned** Android release-candidate AAB and checksum. The artifact is review-only and expires after seven days. Production signing, Play Console distribution, backend image publication and deployment require separately configured environments, protected credentials, a reviewed release commit and maintainer approval. The backend image is built, not pushed. The release candidate is not a signed or deployable production guarantee.
+## Deployment and rollback
 
-## Database migration adoption
-
-The initial migration describes the existing canonical schema. Apply it on a **fresh, disposable** PostgreSQL environment using `npx prisma migrate deploy`. Do not apply it blindly to an existing installation: the maintainer must inspect schema drift, back up data, test a rehearsal copy and confirm an appropriate baseline or reviewed migration plan. Never run demo seeds against production.
-
-## Maintainer configuration (no paid upgrade required for this workflow)
-
-- Enable Actions on the fork and require the successful backend, Android and container check names on main where branch protection is available.
-- Restrict main updates to reviewed pull requests; require code-owner review only once authorized maintainers are defined. Do not expose secrets to fork PRs.
-- Enable dependency alerts and private security reporting where available. Review third-party workflow pins and dependency upgrades as part of maintenance.
-- Use an isolated staging database, separate credentials, production HTTPS API URL, audited secrets, backup/restore rehearsal and operator-owned deployment target.
-- Keep real payment processing disabled until sandbox provider integration, authenticated signed events, replay/idempotency, entitlements and reconciliation tests pass.
-
-## Remaining release blockers
-
-This baseline does not repair all 11 application issues. In particular, a green schema smoke check does not prove complete authorization, media proof, QR attendance, payment, mobile lifecycle or privacy readiness. Close production blockers only with real database, API and physical-device evidence; run Android instrumented tests before shipping. Release only after security review, real user journeys, authorization-denial tests, migration rollback and observability are verified.
+1. Use the [environment template](../backend/.env.example) and a new database for local or CI fixtures. Use UTC database timestamps. Never run the demo seed against a deployed database.
+2. Identify the matching application and migration versions. Back up the database including private media and verify the restore on an isolated instance. Stop old writers before changing the schema. This migration changes money column names and types. Do not run mixed application versions.
+3. Check for multiple pending orders or join requests per athlete and gym, duplicate UTC visit days, negative, fractional-paise or out-of-range amounts. The upgrade aborts on conflicts. Resolve them with the data owner. Legacy plans are linked only on an unambiguous gym, price and name match. Audit unmatched contracts separately.
+4. Rehearse `npx prisma migrate deploy` against the restored snapshot. Run the CI drift comparison and compare row counts, plans, amounts and visit days before and after. Apply the same reviewed migration and application build together.
+5. Check `/health` for process liveness and `/ready` for database connectivity and migrated attendance columns. Probe both through the private deployment network. Alert on repeated failures, stop sending traffic to unready instances, and monitor HTTP errors and latency. Do not log bearer tokens, proof bytes or request bodies.
+6. For rollback, stop traffic and writes, preserve the failing state, restore the verified pre-upgrade backup and the matching previous API build together. Check schema history, readiness, login and read-only account views before resuming traffic. Reconcile post-backup writes before reopening the service. Do not use a database reset for recovery.
+7. Dispatch the release workflow with a reviewed GYMPR_API_URL only after the checks pass. It builds an unsigned Android bundle and checksum. Signing, Play distribution, image publication, payment enablement and production deployment are separate approvals. Keep private media and production credentials out of CI.

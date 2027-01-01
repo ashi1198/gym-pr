@@ -9,20 +9,19 @@ import com.gympr.app.network.CreatePlanRequest
 import com.gympr.app.network.CreatePrRequest
 import com.gympr.app.network.ExerciseDto
 import com.gympr.app.network.GymDto
-import com.gympr.app.network.InitiatePaymentRequest
 import com.gympr.app.network.JoinRequestDto
 import com.gympr.app.network.LeaderboardEntryDto
 import com.gympr.app.network.LoginRequest
 import com.gympr.app.network.MemberRowDto
 import com.gympr.app.network.MembershipDto
-import com.gympr.app.network.PaymentDto
 import com.gympr.app.network.PlanDto
 import com.gympr.app.network.PrRecordDto
 import com.gympr.app.network.ProgressDto
 import com.gympr.app.network.RegisterRequest
 import com.gympr.app.network.UserDto
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
+import com.gympr.app.network.ReviewDecision
+import com.gympr.app.network.ProofSummary
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 
@@ -39,12 +38,21 @@ import java.io.File
  */
 class GymprRepository(private val api: ApiService) {
 
+    private suspend inline fun <T> request(handle: String? = null, block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        if (handle != null && error is retrofit2.HttpException && error.code() == 401) TokenStore.invalidate(handle)
+        Result.failure(error)
+    }
+
     private suspend fun bearer(token: String) = TokenStore.bearer(token, api)
 
     suspend fun logout(handle: String) = TokenStore.logout(handle, api)
 
     // ---- Auth ----
-    suspend fun login(email: String, password: String): Result<AuthResponse> = runCatching {
+    suspend fun login(email: String, password: String): Result<AuthResponse> = request {
         TokenStore.start(api.login(LoginRequest(email, password)))
     }
 
@@ -55,20 +63,20 @@ class GymprRepository(private val api: ApiService) {
         role: String = "MEMBER",
         gymName: String? = null,
         gymAddress: String? = null
-    ): Result<AuthResponse> = runCatching {
+    ): Result<AuthResponse> = request {
         TokenStore.start(api.register(RegisterRequest(name, email, password, role, gymName, gymAddress)))
     }
 
-    suspend fun getMe(token: String): Result<UserDto> = runCatching { api.me(bearer(token)) }
+    suspend fun getMe(token: String): Result<UserDto> = request(token) { api.me(bearer(token)) }
 
     // ---- Exercises & PRs ----
-    suspend fun getExercises(): Result<List<ExerciseDto>> = runCatching { api.getExercises() }
+    suspend fun getExercises(): Result<List<ExerciseDto>> = request { api.getExercises() }
 
     suspend fun getLeaderboard(
         token: String,
         exerciseId: String,
         gymId: String? = null
-    ): Result<List<LeaderboardEntryDto>> = runCatching {
+    ): Result<List<LeaderboardEntryDto>> = request(token) {
         api.getLeaderboard(authHeader = bearer(token), exerciseId = exerciseId, gymId = gymId)
     }
 
@@ -77,33 +85,50 @@ class GymprRepository(private val api: ApiService) {
         exerciseId: String,
         gymId: String?,
         value: Double,
-        videoUrl: String
-    ): Result<PrRecordDto> = runCatching {
-        api.createPrRecord(bearer(token), CreatePrRequest(exerciseId, gymId, value, videoUrl))
+        proofId: String?
+    ): Result<PrRecordDto> = request(token) {
+        api.createPrRecord(bearer(token), CreatePrRequest(exerciseId, gymId, value, proofId))
     }
 
-    /** Uploads a recorded proof video and returns its path on the backend (e.g. "/uploads/x.mp4"). */
-    suspend fun uploadPrVideo(token: String, file: File): Result<String> = runCatching {
-        val body = file.asRequestBody("video/mp4".toMediaType())
-        val part = MultipartBody.Part.createFormData("video", file.name, body)
-        api.uploadPrVideo(bearer(token), part).url
+    suspend fun uploadPrVideo(token: String, file: File): Result<String> = request(token) {
+        api.uploadPrVideo(bearer(token), file.asRequestBody("video/mp4".toMediaType())).id
     }
 
-    suspend fun getPrHistory(token: String, memberId: String): Result<List<PrRecordDto>> = runCatching {
+    suspend fun proofQueue(token: String, gymId: String): Result<List<ProofSummary>> =
+        request(token) { api.proofQueue(bearer(token), gymId) }
+
+    suspend fun proofVideo(token: String, id: String, target: File) = request(token) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            api.proofVideo(bearer(token), id).use { body ->
+                require(body.contentLength() in 1L..16L * 1024 * 1024)
+                target.outputStream().use { body.byteStream().copyTo(it) }
+            }
+        }
+    }
+
+    suspend fun review(token: String, id: String, approve: Boolean) = request(token) {
+        api.review(bearer(token), id, ReviewDecision(if (approve) "APPROVED" else "REJECTED"))
+    }
+
+    suspend fun getPrHistory(token: String, memberId: String): Result<List<PrRecordDto>> = request(token) {
         api.getPrHistory(bearer(token), memberId)
     }
 
     // ---- Progress ----
-    suspend fun getProgress(token: String): Result<ProgressDto> = runCatching { api.getProgress(bearer(token)) }
+    suspend fun getProgress(token: String): Result<ProgressDto> = request(token) { api.getProgress(bearer(token)) }
 
     // ---- Gyms ----
-    suspend fun searchGyms(query: String?): Result<List<GymDto>> = runCatching {
-        api.searchGyms(query?.trim()?.takeIf { it.isNotEmpty() })
+    data class GymPage(val gyms: List<GymDto>, val next: String?)
+
+    suspend fun searchGyms(query: String, after: String?): Result<GymPage> = request {
+        val response = api.searchGyms(query.trim().ifEmpty { null }, after)
+        if (!response.isSuccessful) throw retrofit2.HttpException(response)
+        GymPage(checkNotNull(response.body()), response.headers()["X-Next-Cursor"])
     }
 
-    suspend fun getGym(id: String): Result<GymDto> = runCatching { api.getGym(id) }
+    suspend fun getGym(id: String): Result<GymDto> = request { api.getGym(id) }
 
-    suspend fun getMyGyms(token: String): Result<List<GymDto>> = runCatching { api.getMyGyms(bearer(token)) }
+    suspend fun getMyGyms(token: String): Result<List<GymDto>> = request(token) { api.getMyGyms(bearer(token)) }
 
     suspend fun createPlan(
         token: String,
@@ -111,55 +136,46 @@ class GymprRepository(private val api: ApiService) {
         name: String,
         price: Double,
         durationDays: Int
-    ): Result<PlanDto> = runCatching {
+    ): Result<PlanDto> = request(token) {
         api.createPlan(bearer(token), CreatePlanRequest(gymId, name, price, durationDays))
     }
 
     // ---- Memberships & join requests ----
-    suspend fun getMyMemberships(token: String): Result<List<MembershipDto>> = runCatching {
+    suspend fun getMyMemberships(token: String): Result<List<MembershipDto>> = request(token) {
         api.getMyMemberships(bearer(token))
     }
 
-    suspend fun getGymMembers(token: String, gymId: String): Result<List<MemberRowDto>> = runCatching {
+    suspend fun getGymMembers(token: String, gymId: String): Result<List<MemberRowDto>> = request(token) {
         api.getGymMembers(bearer(token), gymId)
     }
 
-    suspend fun createJoinRequest(token: String, gymId: String, planId: String?): Result<JoinRequestDto> = runCatching {
+    suspend fun createJoinRequest(token: String, gymId: String, planId: String?): Result<JoinRequestDto> = request(token) {
         api.createJoinRequest(bearer(token), CreateJoinRequest(gymId, planId))
     }
 
-    suspend fun getMyJoinRequests(token: String): Result<List<JoinRequestDto>> = runCatching {
+    suspend fun getMyJoinRequests(token: String): Result<List<JoinRequestDto>> = request(token) {
         api.getMyJoinRequests(bearer(token))
     }
 
-    suspend fun getGymJoinRequests(token: String, gymId: String): Result<List<JoinRequestDto>> = runCatching {
+    suspend fun getGymJoinRequests(token: String, gymId: String): Result<List<JoinRequestDto>> = request(token) {
         api.getGymJoinRequests(bearer(token), gymId)
     }
 
     suspend fun decideJoinRequest(token: String, requestId: String, approve: Boolean): Result<JoinRequestDto> =
-        runCatching {
+        request(token) {
             if (approve) api.approveJoinRequest(bearer(token), requestId)
             else api.rejectJoinRequest(bearer(token), requestId)
         }
 
     // ---- Attendance ----
-    suspend fun checkIn(token: String, gymId: String): Result<AttendanceDto> = runCatching {
+    suspend fun checkIn(token: String, gymId: String): Result<AttendanceDto> = request(token) {
         api.checkIn(bearer(token), CheckInRequest(gymId))
     }
 
-    suspend fun getMyAttendance(token: String, gymId: String? = null): Result<List<AttendanceDto>> = runCatching {
+    suspend fun getMyAttendance(token: String, gymId: String? = null): Result<List<AttendanceDto>> = request(token) {
         api.getMyAttendance(bearer(token), gymId)
     }
 
-    suspend fun getGymAttendance(token: String, gymId: String, fromIso: String?): Result<List<AttendanceDto>> =
-        runCatching { api.getGymAttendance(bearer(token), gymId, fromIso) }
-
-    // ---- Payments ----
-    suspend fun payFee(token: String, gymId: String): Result<PaymentDto> = runCatching {
-        api.initiatePayment(bearer(token), InitiatePaymentRequest(gymId))
-    }
-
-    suspend fun getMyPayments(token: String): Result<List<PaymentDto>> = runCatching {
-        api.getMyPayments(bearer(token))
-    }
+    suspend fun getGymAttendance(token: String, gymId: String): Result<List<AttendanceDto>> =
+        request(token) { api.getGymAttendance(bearer(token), gymId) }
 }

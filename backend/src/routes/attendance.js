@@ -10,28 +10,28 @@ const router = express.Router();
 // taken from the JWT so a scanned QR can't be used to check someone else in.
 // You must hold an active, unexpired membership at that gym.
 router.post('/check-in', requireAuth, async (req, res) => {
-  const { gymId } = req.body;
-  if (!gymId) return res.status(400).json({ error: 'gymId is required' });
-
-  const membership = await prisma.membership.findUnique({
-    where: { gymId_memberId: { gymId, memberId: req.user.id } },
-  });
-  if (!membership) return res.status(403).json({ error: 'Join this gym before checking in' });
-  if (membership.status !== 'active' || (membership.endDate && membership.endDate < new Date())) {
-    return res.status(403).json({ error: 'Your membership has expired — pay your fee to check in' });
+  const gymId = req.body?.gymId;
+  if (typeof gymId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(gymId)) {
+    return res.status(400).json({ error: 'Valid gymId required' });
   }
-
-  // One check-in per day: a second scan returns the existing one instead of
-  // creating a duplicate (streaks and points are per day anyway).
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const existing = await prisma.attendance.findFirst({
-    where: { gymId, memberId: req.user.id, scannedAt: { gte: startOfToday } },
+  const memberId = req.user.id;
+  const [status, result] = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Membership" WHERE "gymId" = ${gymId} AND "memberId" = ${memberId} FOR UPDATE`;
+    const member = await tx.membership.findUnique({ where: { gymId_memberId: { gymId, memberId } } });
+    const scannedAt = new Date();
+    if (!member || member.status !== 'active' || member.startDate > scannedAt ||
+        (member.endDate && member.endDate <= scannedAt)) {
+      return [403, { error: 'An active membership is required to check in' }];
+    }
+    const gym = await tx.gym.findUnique({ where: { id: gymId } });
+    const localDay = new Intl.DateTimeFormat('sv-SE', { timeZone: gym.timeZone || 'UTC' }).format(scannedAt);
+    const where = { gymId, memberId, localDay };
+    const previous = await tx.attendance.findFirst({ where });
+    if (previous) return [200, { ...previous, alreadyCheckedIn: true }];
+    const record = await tx.attendance.create({ data: { ...where, scannedAt } });
+    return [201, { ...record, alreadyCheckedIn: false }];
   });
-  if (existing) return res.json({ ...existing, alreadyCheckedIn: true });
-
-  const record = await prisma.attendance.create({ data: { gymId, memberId: req.user.id } });
-  res.status(201).json({ ...record, alreadyCheckedIn: false });
+  res.status(status).json(result);
 });
 
 // GET /attendance/me?gymId=... — my recent check-ins
@@ -51,9 +51,15 @@ router.get('/gym/:gymId', requireAuth, requireRole('OWNER'), async (req, res) =>
   if (!gym) return res.status(403).json({ error: 'Not your gym' });
 
   const { from, to } = req.query;
+  if ([from, to].some(x => x !== undefined && (typeof x !== 'string' || !Number.isFinite(Date.parse(x))))) {
+    return res.status(400).json({ error: 'Invalid attendance date' });
+  }
   const records = await prisma.attendance.findMany({
     where: {
       gymId: gym.id,
+      ...(req.query.today === 'true' && {
+        localDay: new Intl.DateTimeFormat('sv-SE', { timeZone: gym.timeZone || 'UTC' }).format(new Date()),
+      }),
       ...(from || to
         ? {
             scannedAt: {

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -33,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -47,7 +47,7 @@ import com.gympr.app.ui.components.GymprCard
 import com.gympr.app.ui.components.InfoBanner
 import com.gympr.app.ui.components.Pill
 import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.components.startQrScan
+import com.gympr.app.ui.components.rememberQrScanner
 import com.gympr.app.ui.components.unitLabel
 import com.gympr.app.ui.theme.AccentLime
 import com.gympr.app.ui.theme.AccentLimeMuted
@@ -67,10 +67,10 @@ fun HomeScreen(
     onNavigate: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
+    val scanQr = rememberQrScanner(viewModel::onQrScanned, viewModel::showMessage)
 
     // Come back from Record PR / Gyms and the numbers update by themselves.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh() }
 
     Scaffold(
         containerColor = Background,
@@ -85,7 +85,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item { Spacer(Modifier.height(8.dp)) }
-            item { HomeHeader(name = currentUserName) }
+            item { HomeHeader(currentUserName) { onNavigate(Routes.REMINDERS) } }
 
             state.message?.let { message ->
                 item { InfoBanner(message = message, onDismiss = viewModel::dismissMessage) }
@@ -110,9 +110,7 @@ fun HomeScreen(
                 item {
                     QuickActions(
                         onNavigate = onNavigate,
-                        onScan = {
-                            startQrScan(context, onResult = viewModel::onQrScanned, onError = viewModel::showMessage)
-                        }
+                        onScan = scanQr
                     )
                 }
                 item { LeaderboardSection(state = state, viewModel = viewModel) }
@@ -123,13 +121,13 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHeader(name: String) {
+private fun HomeHeader(name: String, onNotifications: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(Modifier.weight(1f)) {
             Text("Welcome back", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             Text(
                 text = name.ifBlank { "Athlete" },
@@ -137,7 +135,9 @@ private fun HomeHeader(name: String) {
                 color = TextPrimary
             )
         }
-        Icon(Icons.Filled.Notifications, contentDescription = "Notifications", tint = TextSecondary)
+        IconButton(onClick = onNotifications) {
+            Icon(Icons.Filled.Notifications, contentDescription = "Notifications and reminders", tint = TextSecondary)
+        }
     }
 }
 

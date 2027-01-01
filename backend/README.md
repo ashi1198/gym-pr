@@ -1,124 +1,27 @@
-# Gym SaaS Backend
+# GymPR API
 
-Node.js + Express + Prisma (PostgreSQL) API for the gym management / PR
-leaderboard app. This is what both the iOS (SwiftUI) and Android
-(Jetpack Compose) clients will talk to.
+Use Node 22 or later and PostgreSQL 16. Run the following commands in this directory. Before migrating, copy [.env.example](.env.example) to `.env`, set a PostgreSQL DATABASE_URL and provide a random JWT_SECRET of at least 32 bytes. Generate a local secret with `node -p "require('crypto').randomBytes(32).toString('hex')"`. Keep it private.
 
-## Setup
-
-1. Install dependencies:
-   ```
-   npm install
-   ```
-
-2. Set up Postgres and copy the env file:
-   ```
-   cp .env.example .env
-   ```
-   Fill in `DATABASE_URL` with your local/hosted Postgres connection
-   string, and set `JWT_SECRET` to a long random string.
-
-3. Run the migration to create tables from `prisma/schema.prisma`:
-   ```
-   npx prisma migrate dev --name init
-   ```
-
-4. Seed the fixed exercise catalog (Pushups, Pullups, Deadlift, Cindy, etc.):
-   ```
-   npm run seed
-   ```
-
-5. Start the server:
-   ```
-   npm run dev
-   ```
-   It listens on `http://localhost:4000` by default. Hit
-   `GET /health` to confirm it's running.
-
-## Routes overview
-
-- `POST /auth/register`, `POST /auth/login`
-- `GET /gyms`, `GET /gyms?lat=&lng=&radiusKm=` (nearby), `POST /gyms`
-- `POST /members/enroll`, `GET /members/gym/:gymId`, `GET /members/me/memberships`
-- `GET /exercises`
-- `POST /pr-records`, `GET /pr-records/leaderboard?exerciseId=&gymId=`, `GET /pr-records/member/:memberId`
-- `POST /attendance/check-in`, `GET /attendance/gym/:gymId`
-- `POST /bookings`, `GET /bookings/me`, `PATCH /bookings/:id/cancel`
-- `POST /payments/initiate`, `POST /payments/:id/confirm`, `GET /payments/me`
-
-All routes except register/login/health/exercises/gyms(GET) expect
-`Authorization: Bearer <token>` from the login/register response.
-
-## Not yet wired up (intentionally left for you to add)
-
-- **Video upload**: `pr-records` expects a `videoUrl` already pointing
-  at object storage. Add an S3/R2 presigned-URL endpoint so the mobile
-  app can upload the video directly, then call `POST /pr-records`
-  with the resulting URL.
-- **Payment gateway**: `/payments/initiate` just records a pending
-  row. Wire it to Razorpay/Stripe's order-creation API, and point
-  their webhook at `/payments/:id/confirm`.
-- **Push notifications**: no FCM integration yet — add it when you
-  want PR-achievement or booking-reminder notifications.
-
----
-
-## Updates in this version
-
-New tables: `MembershipPlan`, `JoinRequest`. Run a migration after copying the files:
-
-```
-npm install                       # adds express-async-errors
-npx prisma migrate dev --name gym_hub
-```
-(If you use Supabase and the migration can't connect through the pooler, run it with the direct
-connection string, or use `npx prisma db push` once.)
-
-Then load demo data and start:
-
-```
-npm run seed:demo      # gyms, plans, members, PRs, attendance (safe to re-run)
+```sh
+npm ci
+npm run prisma:generate
+npx prisma migrate deploy
+npm run seed
 npm run dev
 ```
 
-Demo accounts (all `@gympr.app`): `demo@` / `demo1234` (member), `owner@` / `owner1234` (owner of Iron
-District), `maya@` / `owner1234` (owner of two more gyms), `newbie@` / `demo1234` (pending request).
+Use the checked-in migrations under [prisma](prisma) for a fresh database. Read [the upgrade procedure](../docs/RELEASE_READINESS.md) before touching existing data. Check `GET /health` for process availability and `GET /ready` for database readiness on port 4000. The stock development entry point listens on all interfaces. Restrict network access, and use a trusted HTTPS endpoint for the Android client.
 
-The server rejects DEMO_PAYMENTS=true. Payment routes are not ready for production.
-See [access, sessions, bookings and transport](ACCESS.md) before running this version.
+## Local fixtures
 
-### New / changed endpoints
+On a disposable development database only, `npm run seed:demo` replaces the @gympr.app sample accounts and their associated rows. It includes the exercise catalog. The member is `demo@gympr.app` with password `demo1234`. The owner is `owner@gympr.app` with password `owner1234`. Never deploy those fixtures.
 
-| Endpoint | Who | Notes |
-|---|---|---|
-| `GET /auth/me` | logged in | name, email, role of the token's user |
-| `GET /gyms?search=` | anyone | search by name/address; each gym has `memberCount` and `topPr` |
-| `GET /gyms/mine` | owner | gyms the owner owns |
-| `GET /gyms/:id` | anyone | includes `plans` |
-| `GET /plans/gym/:gymId`, `POST /plans` | anyone / owner | fee plans |
-| `POST /join-requests` | member | `{ gymId, planId? }` — request to join |
-| `GET /join-requests/me` | member | my requests |
-| `GET /join-requests/gym/:gymId` | owner | pending requests |
-| `PATCH /join-requests/:id/approve` / `reject` | owner | approve creates the membership |
-| `GET /progress/me` | member | points, league, streak, achievements |
-| `GET /attendance/me`, `GET /attendance/gym/:gymId` | member / owner | |
-| `GET /payments/gym/:gymId` | owner | fee payments |
+## Tests
 
-Behaviour changes worth knowing:
-- **Check-in** needs an active, unexpired membership; one check-in per day.
-- **Recording a PR** needs an active membership at that gym and must beat your current best on that exercise.
-- **Payments**: the amount is taken from the member's membership on the server (not from the request), paying
-  extends the membership by one plan period, and `/payments/:id/confirm` is owner-only.
-- `/members/gym/:gymId` and `/attendance/gym/:gymId` are owner-only for their own gym.
-- Errors thrown in async routes no longer crash the server (`express-async-errors`).
+Run `npm test` for fast regressions. To exercise PostgreSQL, use a separate local disposable database named `gympr_ci`, set DATABASE_URL for that database, set NODE_ENV to `test` and use a test-only JWT_SECRET. Apply migrations there and run the following command.
 
-### Points and leagues
-
-50 per PR + 10 per gym day + 100 per achievement. Tiers: Bronze 0, Silver 300, Gold 800, Platinum 1800,
-Diamond 3500. Logic lives in `src/lib/progress.js` (plain functions, tested):
-
+```sh
+node --test test/postgres-smoke.test.js test/privacy.postgres.test.js test/workflows.postgres.test.js test/upgrade.postgres.test.js
 ```
-npm test
-```
-The exercise-badge numbers (100 pushups, 1000 kg) are measured from your logged PRs, since normal workouts
-live in the on-phone log. Rank achievements need other people competing (3+ for the podium, 2+ for champion).
+
+See [access and API policy](ACCESS.md) for authentication, browsing, attendance, bookings, proof review and sandbox billing. The [CI workflow](../.github/workflows/ci.yml) exercises the Android app and API separately. No real payments or external media provider are configured.

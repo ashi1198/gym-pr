@@ -80,7 +80,10 @@ data class WaterDay(val date: String, val glasses: Int)
  * On-phone storage for the workout log and reminders — nothing here touches
  * the backend. Each list is stored as one JSON string inside DataStore.
  */
-class LocalStore(private val context: Context) {
+class LocalStore(private val context: Context, val accountId: String) {
+    init { require(accountId.isNotBlank()) }
+
+    private fun accountKey(name: String) = stringPreferencesKey("account/$accountId/$name")
 
     private val json = Json { ignoreUnknownKeys = true }
     private val workoutSerializer = ListSerializer(WorkoutEntry.serializer())
@@ -88,11 +91,11 @@ class LocalStore(private val context: Context) {
     private val foodSerializer = ListSerializer(FoodEntry.serializer())
     private val waterSerializer = ListSerializer(WaterDay.serializer())
 
-    private val workoutKey = stringPreferencesKey("workout_entries")
-    private val reminderKey = stringPreferencesKey("reminders")
-    private val profileKey = stringPreferencesKey("diet_profile")
-    private val foodKey = stringPreferencesKey("food_entries")
-    private val waterKey = stringPreferencesKey("water_days")
+    private val workoutKey = accountKey("workout_entries")
+    private val reminderKey = accountKey("reminders")
+    private val profileKey = accountKey("diet_profile")
+    private val foodKey = accountKey("food_entries")
+    private val waterKey = accountKey("water_days")
 
     private fun decodeWorkouts(raw: String?): List<WorkoutEntry> =
         raw?.let { runCatching { json.decodeFromString(workoutSerializer, it) }.getOrNull() }.orEmpty()

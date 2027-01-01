@@ -57,7 +57,7 @@ class TrainViewModel(
     fun saveReminder(reminder: Reminder) {
         viewModelScope.launch {
             store.upsertReminder(reminder)
-            if (reminder.enabled) ReminderScheduler.schedule(appContext, reminder)
+            if (reminder.enabled) ReminderScheduler.schedule(appContext, reminder, store.accountId)
             else ReminderScheduler.cancel(appContext, reminder)
         }
     }

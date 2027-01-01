@@ -21,6 +21,7 @@ function matches(row, where = {}) {
     } else if (cond && typeof cond === "object" && !(cond instanceof Date)) {
       if ("in" in cond && !cond.in.includes(row[key])) return false;
       if ("not" in cond && row[key] === cond.not) return false;
+      if ("gt" in cond && !(row[key] > cond.gt)) return false;
       if ("gte" in cond && !(row[key] >= cond.gte)) return false;
       if ("lte" in cond && !(row[key] <= cond.lte)) return false;
       if (
@@ -127,11 +128,13 @@ function createFake() {
       groupBy: async ({ by, where, _max, take }) => {
         if (_max) {
           const best = new Map();
-          for (const r of rows().filter(x => matches(x, where))) {
-            best.set(r.memberId, Math.max(best.get(r.memberId) || 0, r.value));
+          for (const row of rows().filter(x => matches(x, where))) {
+            const group = Object.fromEntries(by.map(key => [key, row[key]]));
+            const key = JSON.stringify(group);
+            const value = Math.max(best.get(key)?._max.value || 0, row.value);
+            best.set(key, { ...group, _max: { value } });
           }
-          return [...best].sort((a, b) => b[1] - a[1]).slice(0, take)
-            .map(([memberId, value]) => ({ memberId, _max: { value } }));
+          return [...best.values()].sort((a, b) => b._max.value - a._max.value).slice(0, take);
         }
         const groups = new Map();
         for (const r of rows().filter((x) => matches(x, where)))
@@ -155,10 +158,14 @@ function createFake() {
     "attendance",
     "prRecord",
     "payment",
+    "paymentEvent",
     "exercise",
     "booking",
   ];
-  const client = { $transaction: async (ops) => Promise.all(ops) };
+  const client = {
+    $transaction: async (ops) => typeof ops === "function" ? ops(client) : Promise.all(ops),
+    $queryRaw: async () => [], // Row locks are exercised only in the PostgreSQL suite.
+  };
   for (const n of names) client[n] = table(n);
   return { client, db };
 }

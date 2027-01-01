@@ -1,6 +1,9 @@
 package com.gympr.app.ui.screens.login
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +18,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -30,19 +32,9 @@ import com.gympr.app.ui.theme.TextSecondary
 @Composable
 fun LoginScreen(
     viewModel: LoginViewModel,
-    onLoginSuccess: (token: String, userName: String) -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-
-    // Fires exactly once whenever loggedInToken transitions from null to a
-    // real value — this is the idiomatic way to trigger a one-off
-    // navigation event from state, instead of navigating inline mid-composition.
-    LaunchedEffect(uiState.loggedInToken) {
-        val token = uiState.loggedInToken
-        val name = uiState.loggedInUserName
-        if (token != null && name != null) onLoginSuccess(token, name)
-    }
 
     Column(
         modifier = Modifier
@@ -66,6 +58,7 @@ fun LoginScreen(
             value = uiState.email,
             onValueChange = viewModel::onEmailChange,
             label = { Text("Email") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
             singleLine = true,
             colors = gymprTextFieldColors(),
             modifier = Modifier.fillMaxWidth().padding(top = 24.dp)
@@ -75,6 +68,8 @@ fun LoginScreen(
             value = uiState.password,
             onValueChange = viewModel::onPasswordChange,
             label = { Text("Password") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             singleLine = true,
             colors = gymprTextFieldColors(),
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp)

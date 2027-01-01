@@ -69,7 +69,7 @@ data class CreatePrRequest(
     /** Leave null to record the PR on its own; set it to also count on that gym's leaderboard. */
     val gymId: String? = null,
     val value: Double,
-    val videoUrl: String
+    val proofId: String? = null
 )
 
 // ---------------------------------------------------------------------------
@@ -100,7 +100,7 @@ data class GymDto(
     val lat: Double? = null,
     val lng: Double? = null,
     val avgRating: Double = 0.0,
-    val ownerId: String? = null,
+    val timeZone: String = "UTC",
     val memberCount: Int = 0,
     val topPr: TopPrDto? = null,
     val distanceKm: Double? = null,
@@ -170,29 +170,17 @@ data class AttendanceDto(
     val gymId: String,
     val memberId: String? = null,
     val scannedAt: String,
+    val localDay: String? = null,
     val alreadyCheckedIn: Boolean = false,
     val member: UserSummaryDto? = null
 )
 
 @Serializable
-data class InitiatePaymentRequest(val gymId: String, val method: String = "demo")
-
+data class UploadDto(val id: String)
 @Serializable
-data class PaymentDto(
-    val id: String,
-    val gymId: String,
-    val amount: Double,
-    val method: String = "demo",
-    val status: String,
-    val transactionId: String? = null,
-    val createdAt: String? = null,
-    /** Set when a real gateway is configured: open it in the browser to pay. */
-    val paymentUrl: String? = null
-)
-
-/** Response of a proof-video upload: a path on the backend, e.g. "/uploads/abc.mp4". */
+data class ProofSummary(val id: String, val exercise: String, val value: Double)
 @Serializable
-data class UploadDto(val url: String)
+data class ReviewDecision(val status: String)
 
 // ---------------------------------------------------------------------------
 // PR history & progress (points, leagues, achievements)
@@ -205,6 +193,7 @@ data class PrRecordDto(
     val exerciseId: String,
     val gymId: String? = null,
     val value: Double,
+    val evidenceStatus: String = "NONE",
     val recordedAt: String? = null,
     val previousBest: Double? = null,
     val exercise: ExerciseDto? = null,

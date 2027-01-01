@@ -64,7 +64,7 @@ fun ProgressScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh() }
 
     Scaffold(
         containerColor = Background,
@@ -83,13 +83,13 @@ fun ProgressScreen(
 
             val progress = state.progress
             when {
-                state.isLoading -> item {
+                state.isLoading && progress == null -> item {
                     Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = AccentLime)
                     }
                 }
 
-                progress == null -> item {
+                progress == null || state.errorMessage != null -> item {
                     GymprCard {
                         Text(state.errorMessage ?: "Nothing to show yet", color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
@@ -248,6 +248,9 @@ private fun RecordsCard(bests: List<BestLift>, onRecord: () -> Unit) {
                         ExerciseIconBadge(name = best.exerciseName, size = 40.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(best.exerciseName, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            if (best.evidence != "NONE") {
+                                Text("Proof: " + best.evidence.lowercase(), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                            }
                             best.gymName?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }

@@ -16,6 +16,12 @@ if (endpoint.isNotEmpty()) {
     }
 }
 
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        require(endpoint.isNotBlank()) { "A release build requires GYMPR_API_URL" }
+    }
+}
+
 android {
     namespace = "com.gympr.app"
     compileSdk {
@@ -78,8 +84,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // QR check-in: Google's ready-made scanner screen (no camera permission or CameraX needed)
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Bundled scanner works without a Play services module download.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // QR check-in: draws a gym's QR code for the owner to show/print
     implementation("com.google.zxing:core:3.5.3")
 

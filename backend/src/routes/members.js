@@ -8,12 +8,17 @@ const router = express.Router();
 // POST /members/enroll — a gym's owner adds an existing user as a member directly
 // (members normally join through /join-requests instead)
 router.post('/enroll', requireAuth, requireRole('OWNER'), async (req, res) => {
-  const { gymId, memberId, planType, feeAmount, endDate } = req.body;
+  const { gymId, memberId, planType, feeAmount, endDate } = req.body || {};
+  if (typeof gymId !== 'string' || typeof memberId !== 'string' || typeof planType !== 'string' ||
+      !planType.trim() || !Number.isFinite(feeAmount) || feeAmount < 0 || feeAmount > 21474836.47 ||
+      Math.round(feeAmount * 100) / 100 !== feeAmount || (endDate && !Number.isFinite(Date.parse(endDate)))) {
+    return res.status(400).json({ error: 'Invalid membership' });
+  }
   const gym = await getOwnedGym(req.user.id, gymId);
   if (!gym) return res.status(403).json({ error: 'Not your gym' });
 
   const membership = await prisma.membership.create({
-    data: { gymId, memberId, planType, feeAmount, endDate },
+    data: { gymId, memberId, planType, feePaise: Math.round(feeAmount * 100), endDate },
   });
 
   res.status(201).json(membership);

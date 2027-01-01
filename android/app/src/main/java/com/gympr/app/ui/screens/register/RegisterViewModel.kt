@@ -18,8 +18,6 @@ data class RegisterUiState(
     val gymAddress: String = "",
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val registeredToken: String? = null,
-    val registeredUserName: String? = null
 )
 
 class RegisterViewModel(private val repository: GymprRepository) : ViewModel() {
@@ -36,6 +34,7 @@ class RegisterViewModel(private val repository: GymprRepository) : ViewModel() {
 
     fun register() {
         val state = _uiState.value
+        if (state.isLoading) return
         if (state.name.isBlank() || state.email.isBlank() || state.password.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Fill in every field") }
             return
@@ -61,11 +60,7 @@ class RegisterViewModel(private val repository: GymprRepository) : ViewModel() {
                 gymName = if (state.isOwner) state.gymName.trim() else null,
                 gymAddress = if (state.isOwner) state.gymAddress.trim().ifBlank { null } else null
             )
-                .onSuccess { response ->
-                    _uiState.update {
-                        it.copy(isLoading = false, registeredToken = response.token, registeredUserName = response.user.name)
-                    }
-                }
+                .onSuccess { _uiState.update { it.copy(password = "") } }
                 .onFailure { error ->
                     // The backend explains itself, e.g. "Email already registered"
                     _uiState.update {

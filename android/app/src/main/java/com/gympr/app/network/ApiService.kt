@@ -1,12 +1,11 @@
 package com.gympr.app.network
 
-import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
-import retrofit2.http.Multipart
 import retrofit2.http.PATCH
-import retrofit2.http.Part
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -53,12 +52,21 @@ interface ApiService {
         @Path("memberId") memberId: String
     ): List<PrRecordDto>
 
-    @Multipart
     @POST("uploads/pr-video")
     suspend fun uploadPrVideo(
         @Header("Authorization") authHeader: String,
-        @Part video: MultipartBody.Part
+        @Body video: RequestBody
     ): UploadDto
+
+    @GET("uploads/gym/{gymId}")
+    suspend fun proofQueue(@Header("Authorization") auth: String, @Path("gymId") gymId: String): List<ProofSummary>
+
+    @retrofit2.http.Streaming
+    @GET("uploads/record/{id}")
+    suspend fun proofVideo(@Header("Authorization") auth: String, @Path("id") id: String): ResponseBody
+
+    @PATCH("uploads/record/{id}")
+    suspend fun review(@Header("Authorization") auth: String, @Path("id") id: String, @Body body: ReviewDecision): ReviewDecision
 
     // ---- Progress ----
     @GET("progress/me")
@@ -66,7 +74,9 @@ interface ApiService {
 
     // ---- Gyms ----
     @GET("gyms")
-    suspend fun searchGyms(@Query("search") search: String? = null): List<GymDto>
+    suspend fun searchGyms(
+        @Query("search") search: String?, @Query("after") after: String?
+    ): retrofit2.Response<List<GymDto>>
 
     @GET("gyms/{id}")
     suspend fun getGym(@Path("id") id: String): GymDto
@@ -134,16 +144,6 @@ interface ApiService {
     suspend fun getGymAttendance(
         @Header("Authorization") authHeader: String,
         @Path("gymId") gymId: String,
-        @Query("from") from: String? = null
+        @Query("today") today: Boolean = true
     ): List<AttendanceDto>
-
-    // ---- Payments ----
-    @POST("payments/initiate")
-    suspend fun initiatePayment(
-        @Header("Authorization") authHeader: String,
-        @Body body: InitiatePaymentRequest
-    ): PaymentDto
-
-    @GET("payments/me")
-    suspend fun getMyPayments(@Header("Authorization") authHeader: String): List<PaymentDto>
 }

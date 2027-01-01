@@ -3,15 +3,16 @@ package com.gympr.app.ui.screens.recordpr
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gympr.app.data.GymprRepository
+import com.gympr.app.data.TokenStore
 import com.gympr.app.network.ExerciseDto
-import com.gympr.app.network.RetrofitClient
 import com.gympr.app.network.friendlyMessage
+import com.gympr.app.ui.screens.gyms.feeState
+import java.io.File
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** Shown after a PR is saved. */
 data class SavedPr(val exerciseName: String, val unit: String, val value: Double, val previousBest: Double?)
@@ -51,7 +52,7 @@ class RecordPrViewModel(
         viewModelScope.launch {
             val exercisesCall = async { repository.getExercises() }
             val membershipsCall = async { repository.getMyMemberships(token) }
-            val meCall = async { repository.getMe(token) }
+            val me = TokenStore.user(token) ?: return@launch
 
             val exercisesResult = exercisesCall.await()
             val exercises = exercisesResult.getOrNull()
@@ -65,9 +66,8 @@ class RecordPrViewModel(
                 return@launch
             }
 
-            val me = meCall.await().getOrNull()
-            val membership = membershipsCall.await().getOrNull()?.firstOrNull { it.status == "active" }
-            val ownedGym = if (me?.role == "OWNER") repository.getMyGyms(token).getOrNull()?.firstOrNull() else null
+            val membership = membershipsCall.await().getOrNull()?.firstOrNull { feeState(it).canCheckIn }
+            val ownedGym = if (me.role == "OWNER") repository.getMyGyms(token).getOrNull()?.firstOrNull() else null
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -77,7 +77,7 @@ class RecordPrViewModel(
                     gymName = membership?.gym?.name ?: ownedGym?.name
                 )
             }
-            loadBests(me?.id)
+            loadBests(me.id)
         }
     }
 
@@ -98,6 +98,8 @@ class RecordPrViewModel(
         _uiState.update { it.copy(videoFile = file, errorMessage = null) }
     }
 
+    override fun onCleared() { _uiState.value.videoFile?.delete() }
+
     fun clearVideo() {
         _uiState.value.videoFile?.delete()
         _uiState.update { it.copy(videoFile = null) }
@@ -116,9 +118,14 @@ class RecordPrViewModel(
 
     fun savePr() {
         val state = _uiState.value
+        if (state.isSaving) return
+        if ((state.videoFile?.length() ?: 0) > 16L * 1024 * 1024) {
+            showError("Record a shorter video, up to 16 MB")
+            return
+        }
         val exercise = state.selectedExercise ?: return
         val value = state.resultValue.toDoubleOrNull()
-        if (value == null || value <= 0) {
+        if (value == null || !value.isFinite() || value <= 0 || (exercise.unit == "REPS" && value % 1 != 0.0)) {
             _uiState.update { it.copy(errorMessage = "Enter a valid result") }
             return
         }
@@ -130,8 +137,7 @@ class RecordPrViewModel(
 
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            // Upload the proof video first (if there is one) and use its address for the PR.
-            var videoUrl = "none"
+            var proofId: String? = null
             val video = state.videoFile
             if (video != null) {
                 val uploaded = repository.uploadPrVideo(token, video)
@@ -145,10 +151,10 @@ class RecordPrViewModel(
                     }
                     return@launch
                 }
-                videoUrl = RetrofitClient.BASE_URL.trimEnd('/') + uploaded.getOrThrow()
+                proofId = uploaded.getOrThrow()
             }
 
-            repository.createPrRecord(token, exercise.id, state.gymId, value, videoUrl)
+            repository.createPrRecord(token, exercise.id, state.gymId, value, proofId)
                 .onSuccess { record ->
                     video?.delete()
                     _uiState.update {

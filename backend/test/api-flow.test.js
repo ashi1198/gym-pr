@@ -7,6 +7,7 @@ const http = require('http');
 const jwt = require('jsonwebtoken');
 const { createFake } = require('./helpers/fakePrisma');
 
+process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret';
 const { client, db } = createFake();
 const prismaPath = require.resolve(path.join(__dirname, '../src/lib/prisma.js'));
@@ -41,7 +42,7 @@ test('join request -> approval -> check-in -> PR -> fee payment -> progress', as
   await client.user.create({ data: { id: 'm1', name: 'Ashish', email: 'm@x', role: 'MEMBER' } });
   await client.user.create({ data: { id: 'm2', name: 'Stranger', email: 's@x', role: 'MEMBER' } });
   await client.gym.create({ data: { id: 'g1', name: 'Iron District', address: '12 Rajpur Road', ownerId: 'owner1' } });
-  await client.membershipPlan.create({ data: { id: 'p1', gymId: 'g1', name: 'Monthly', price: 1200, durationDays: 30 } });
+  await client.membershipPlan.create({ data: { id: 'p1', gymId: 'g1', name: 'Monthly', pricePaise: 120000, durationDays: 30 } });
   await client.exercise.create({ data: { id: 'e1', name: 'Pullups', unit: 'REPS' } });
 
   const owner = tokenFor('owner1', 'OWNER');
@@ -50,7 +51,7 @@ test('join request -> approval -> check-in -> PR -> fee payment -> progress', as
 
   // 1. Not a member yet: can't check in or record a PR
   assert.strictEqual((await call('POST', '/attendance/check-in', m1, { gymId: 'g1' })).status, 403);
-  assert.strictEqual((await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 20, videoUrl: 'x' })).status, 403);
+  assert.strictEqual((await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 20, videoUrl: 'none' })).status, 403);
 
   // 2. Request to join (and a duplicate is refused)
   const req = await call('POST', '/join-requests', m1, { gymId: 'g1', planId: 'p1' });
@@ -83,13 +84,13 @@ test('join request -> approval -> check-in -> PR -> fee payment -> progress', as
   assert.strictEqual((await call('GET', '/attendance/gym/g1', m1)).status, 403);
 
   // 5. PRs must beat your best
-  const pr1 = await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 20, videoUrl: 'x' });
+  const pr1 = await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 20, videoUrl: 'none' });
   assert.strictEqual(pr1.status, 201);
   assert.strictEqual(pr1.json.previousBest, null);
-  const same = await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 20, videoUrl: 'x' });
+  const same = await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 20, videoUrl: 'none' });
   assert.strictEqual(same.status, 400);
   assert.match(same.json.error, /current best of 20/);
-  const pr2 = await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 25, videoUrl: 'x' });
+  const pr2 = await call('POST', '/pr-records', m1, { exerciseId: 'e1', gymId: 'g1', value: 25, videoUrl: 'none' });
   assert.strictEqual(pr2.status, 201);
   assert.strictEqual(pr2.json.previousBest, 20);
 
@@ -109,14 +110,16 @@ test('join request -> approval -> check-in -> PR -> fee payment -> progress', as
   assert.strictEqual(pending1.json.amount, 1200);
   assert.strictEqual(pending1.json.status, 'pending');
   assert.strictEqual(db.membership[0].endDate.getTime(), before); // not extended until confirmed
-  assert.strictEqual((await call('POST', `/payments/${pending1.json.id}/confirm`, m1)).status, 403);
-  assert.strictEqual((await call('POST', `/payments/${pending1.json.id}/confirm`, owner, { transactionId: 't1' })).status, 200);
-  assert.ok(db.membership[0].endDate.getTime() >= before + 29 * 86400000);
-
-  process.env.DEMO_PAYMENTS = 'true';
-  const demo = await call('POST', '/payments/initiate', m1, { gymId: 'g1' });
-  assert.strictEqual(demo.json.status, 'paid');
-  delete process.env.DEMO_PAYMENTS;
+  for (const actor of [m1, owner]) {
+    assert.strictEqual((await call('POST', '/payments/' + pending1.json.id + '/confirm', actor)).status, 403);
+  }
+  const { reconcile } = require('../src/lib/settlement');
+  const event = { id: 'sandbox', paymentId: pending1.json.id, kind: 'paid', currency: 'INR', amountPaise: 120000 };
+  await reconcile(client, event);
+  await reconcile(client, event);
+  assert.strictEqual(+membership.endDate, before + 30 * 86400000);
+  await reconcile(client, { ...event, id: 'refund', kind: 'refunded' });
+  assert.strictEqual(+membership.endDate, before);
 
   // 7. Progress: 2 PRs, 1 gym day; unlocks First PR, Beat Yourself, and Pullup Pro (25 pullups >= 15)
   const progress = await call('GET', '/progress/me', m1);
@@ -137,10 +140,10 @@ test('join request -> approval -> check-in -> PR -> fee payment -> progress', as
   assert.strictEqual((await call('GET', '/gyms?search=nothing-here')).json.length, 0);
 
   // 8b. Anyone can record a PR on their own (no gym); it only counts on the all-gyms board
-  const solo = await call('POST', '/pr-records', m2, { exerciseId: 'e1', value: 5, videoUrl: 'x' });
+  const solo = await call('POST', '/pr-records', m2, { exerciseId: 'e1', value: 5, videoUrl: 'none' });
   assert.strictEqual(solo.status, 201);
   assert.strictEqual(solo.json.gymId, null);
-  assert.strictEqual((await call('POST', '/pr-records', m2, { exerciseId: 'e1', gymId: 'g1', value: 6, videoUrl: 'x' })).status, 403); // can't claim a gym you're not in
+  assert.strictEqual((await call('POST', '/pr-records', m2, { exerciseId: 'e1', gymId: 'g1', value: 6, videoUrl: 'none' })).status, 403); // can't claim a gym you're not in
   assert.strictEqual((await call('GET', '/pr-records/leaderboard?exerciseId=e1&gymId=g1', m1)).json.length, 1);
   const everyone = await call('GET', '/pr-records/leaderboard?exerciseId=e1', m1);
   assert.strictEqual(everyone.json.length, 2);
@@ -153,7 +156,7 @@ test('join request -> approval -> check-in -> PR -> fee payment -> progress', as
   assert.strictEqual((await call('GET', '/gyms/g1')).json.plans.length, 2);
 
   // 10. The owner can record a PR for their own gym
-  const ownerPr = await call('POST', '/pr-records', owner, { exerciseId: 'e1', gymId: 'g1', value: 30, videoUrl: 'x' });
+  const ownerPr = await call('POST', '/pr-records', owner, { exerciseId: 'e1', gymId: 'g1', value: 30, videoUrl: 'none' });
   assert.strictEqual(ownerPr.status, 201);
   assert.strictEqual((await call('GET', '/pr-records/leaderboard?exerciseId=e1&gymId=g1', m1)).json[0].member.name, 'Athlete 1');
 });

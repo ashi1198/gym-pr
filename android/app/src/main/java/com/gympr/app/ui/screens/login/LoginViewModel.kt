@@ -19,8 +19,6 @@ data class LoginUiState(
     val password: String = "",
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val loggedInToken: String? = null,
-    val loggedInUserName: String? = null
 )
 
 class LoginViewModel(private val repository: GymprRepository) : ViewModel() {
@@ -38,6 +36,7 @@ class LoginViewModel(private val repository: GymprRepository) : ViewModel() {
 
     fun login() {
         val state = _uiState.value
+        if (state.isLoading) return
         if (state.email.isBlank() || state.password.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Enter both email and password") }
             return
@@ -47,11 +46,7 @@ class LoginViewModel(private val repository: GymprRepository) : ViewModel() {
 
         viewModelScope.launch {
             repository.login(state.email, state.password)
-                .onSuccess { response ->
-                    _uiState.update {
-                        it.copy(isLoading = false, loggedInToken = response.token, loggedInUserName = response.user.name)
-                    }
-                }
+                .onSuccess { _uiState.update { it.copy(password = "") } }
                 .onFailure {
                     _uiState.update {
                         it.copy(isLoading = false, errorMessage = "Login failed — check your credentials or backend connection")

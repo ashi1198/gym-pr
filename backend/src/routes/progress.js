@@ -1,7 +1,7 @@
 const express = require('express');
 const prisma = require('../lib/prisma');
 const { requireAuth } = require('../middleware/auth');
-const { computeProgress, computeGymRanks, dateKey } = require('../lib/progress');
+const { computeProgress, computeGymRanks } = require('../lib/progress');
 
 const router = express.Router();
 
@@ -17,23 +17,25 @@ router.get('/me', requireAuth, async (req, res) => {
       include: { exercise: { select: { id: true, name: true, unit: true } } },
       orderBy: { recordedAt: 'asc' },
     }),
-    prisma.attendance.findMany({ where: { memberId: userId }, select: { scannedAt: true } }),
+    prisma.attendance.findMany({ where: { memberId: userId }, select: { localDay: true, gym: { select: { timeZone: true } } }, orderBy: { scannedAt: 'desc' } }),
   ]);
 
-  // Rank checks need everyone's records for the exercises this member has done.
-  const exerciseIds = [...new Set(prRecords.map((r) => r.exerciseId))];
-  const allRecords = exerciseIds.length
-    ? await prisma.prRecord.findMany({
-        where: { exerciseId: { in: exerciseIds } }, // canonical schema requires a gym
-        select: { memberId: true, gymId: true, exerciseId: true, value: true },
-      })
-    : [];
-
-  const ranks = computeGymRanks({ userId, records: allRecords });
+  // Return one best per competitor, gym and exercise from Postgres.
+  const exerciseIds = [...new Set(prRecords.map(r => r.exerciseId))];
+  const groups = exerciseIds.length ? await prisma.prRecord.groupBy({
+    by: ['memberId', 'gymId', 'exerciseId'],
+    where: { exerciseId: { in: exerciseIds }, gymId: { not: null } },
+    _max: { value: true },
+  }) : [];
+  const records = groups.map(({ _max, ...key }) => ({ ...key, value: _max.value }));
+  const ranks = computeGymRanks({ userId, records });
+  // A travelling member's most recent gym defines "today" for the streak.
+  const timeZone = attendance[0]?.gym?.timeZone || 'UTC';
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date());
   const progress = computeProgress({
     prRecords,
-    attendanceDates: attendance.map((a) => dateKey(a.scannedAt)),
-    ranks,
+    attendanceDates: attendance.map((a) => a.localDay),
+    ranks, now: new Date(today + "T12:00:00"),
   });
   res.json(progress);
 });
