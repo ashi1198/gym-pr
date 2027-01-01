@@ -142,6 +142,7 @@ private fun SessionNavigation(
             val token = authToken ?: return@composable
             val viewModel: GymsViewModel = viewModel(factory = GymprViewModelFactory(repository, token))
             GymsScreen(
+                userName = userName,
                 viewModel = viewModel,
                 onOpenGym = { gymId -> navController.navigate(Routes.gymDetail(gymId)) },
                 onNavigate = navigateTo

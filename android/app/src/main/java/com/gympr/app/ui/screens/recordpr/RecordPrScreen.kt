@@ -3,7 +3,6 @@ package com.gympr.app.ui.screens.recordpr
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,15 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.gympr.app.ui.components.rememberCameraAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,26 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import java.io.File
 import androidx.core.content.FileProvider
 import com.gympr.app.network.ExerciseDto
-import com.gympr.app.ui.components.ExerciseIconBadge
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.GymprTextField
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.components.exerciseVisual
-import com.gympr.app.ui.components.unitLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.AccentLimeMuted
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.SurfaceCard
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
+import java.io.File
 
 @Composable
 fun RecordPrScreen(
@@ -63,13 +49,11 @@ fun RecordPrScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Background)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp)
+            .safeDrawingPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = Gutter, vertical = 12.dp)
     ) {
-        TextButton(onClick = onBack, modifier = Modifier.padding(start = 0.dp)) {
-            Text("‹ Back", color = TextSecondary)
-        }
-        Text("New PR", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+        BackAction(onBack)
+        PageTitle("New PR")
         Spacer(Modifier.height(4.dp))
 
         when {
@@ -79,7 +63,7 @@ fun RecordPrScreen(
 
             state.exercises.isEmpty() -> GymprCard {
                 Text(
-                    state.errorMessage ?: "No exercises yet — run `npm run seed` on the backend.",
+                    state.errorMessage ?: "There are no exercises available yet.",
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -110,20 +94,13 @@ private fun RecordForm(state: RecordPrUiState, viewModel: RecordPrViewModel, onF
 
     SectionLabel("Choose an exercise")
     Spacer(Modifier.height(8.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        state.exercises.forEach { exercise ->
-            ExerciseRow(
-                exercise = exercise,
-                best = state.bestByExercise[exercise.id],
-                selected = exercise.id == state.selectedExercise?.id,
-                onClick = { viewModel.selectExercise(exercise) }
-            )
-        }
-    }
+    Choice("Exercise", state.exercises.map { it.name }, state.exercises.indexOfFirst {
+        it.id == state.selectedExercise?.id
+    }) { viewModel.selectExercise(state.exercises[it]) }
 
     state.selectedExercise?.let { exercise ->
         Spacer(Modifier.height(16.dp))
-        HowToCard(exercise = exercise)
+        Disclosure("Technique · " + exercise.name) { HowToCard(exercise = exercise) }
     }
 
     Spacer(Modifier.height(16.dp))
@@ -156,6 +133,7 @@ private fun RecordForm(state: RecordPrUiState, viewModel: RecordPrViewModel, onF
     Text("Optional MP4, up to 60 seconds and 16 MB. " +
         if (state.gymId == null) "Solo proof stays private." else "Your gym owner can review attached proof.",
         style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+    Spacer(Modifier.height(12.dp))
     VideoProof(
         file = state.videoFile,
         onRecorded = viewModel::onVideoRecorded,
@@ -169,31 +147,6 @@ private fun RecordForm(state: RecordPrUiState, viewModel: RecordPrViewModel, onF
         enabled = !state.isSaving,
         modifier = Modifier.fillMaxWidth()
     )
-}
-
-@Composable
-private fun ExerciseRow(exercise: ExerciseDto, best: Double?, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) AccentLimeMuted else SurfaceCard)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ExerciseIconBadge(name = exercise.name, size = 40.dp)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(exercise.name, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-            Text(
-                text = if (best != null) "Best ${formatNumber(best)} ${unitLabel(exercise.unit)}" else "No PR yet",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) AccentLime else TextSecondary
-            )
-        }
-        Text(unitLabel(exercise.unit), style = MaterialTheme.typography.bodySmall, color = if (selected) AccentLime else TextSecondary)
-    }
 }
 
 /** Reference card: the exercise icon (or your own photo, see ExerciseVisuals.kt) plus form cues. */

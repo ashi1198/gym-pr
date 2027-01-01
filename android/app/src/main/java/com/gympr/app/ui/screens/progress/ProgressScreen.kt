@@ -1,6 +1,7 @@
 package com.gympr.app.ui.screens.progress
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,20 +12,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,24 +39,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gympr.app.navigation.Routes
 import com.gympr.app.network.AchievementDto
 import com.gympr.app.network.ProgressDto
-import com.gympr.app.ui.components.EmptyNote
-import com.gympr.app.ui.components.ExerciseIconBadge
-import com.gympr.app.ui.components.GymprBottomNav
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.components.StatusChip
-import com.gympr.app.ui.components.achievementColor
-import com.gympr.app.ui.components.achievementIcon
-import com.gympr.app.ui.components.categoryTitle
-import com.gympr.app.ui.components.unitLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.AccentLimeMuted
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.BorderSubtle
-import com.gympr.app.ui.theme.SurfaceCard
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
 
 private val categoryOrder = listOf("PR", "STREAK", "BADGE", "RANK")
 
@@ -63,6 +50,7 @@ fun ProgressScreen(
     onNavigate: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    var section by rememberSaveable { mutableIntStateOf(0) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh() }
 
@@ -75,11 +63,11 @@ fun ProgressScreen(
                 .fillMaxSize()
                 .background(Background)
                 .padding(padding)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = Gutter),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            item { Text("Progress", style = MaterialTheme.typography.headlineMedium, color = TextPrimary) }
+            item { Masthead("Track. Improve.\nLevel up.", onNavigate, portrait = true) }
+            item { Tabs(listOf("Overview", "Records", "Achievements"), section) { section = it } }
 
             val progress = state.progress
             when {
@@ -98,9 +86,18 @@ fun ProgressScreen(
                 }
 
                 else -> {
-                    item { LeagueHero(progress) }
-                    item { StatsRow(progress) }
-                    item { RecordsCard(state.bests, onRecord = { onNavigate(Routes.RECORD_PR) }) }
+                    if (section == 0) {
+                        item { LeagueHero(progress) }
+                        item { StatsRow(progress) }
+                    }
+                    if (section != 2) item {
+                        RecordsCard(if (section == 0) state.bests.take(2) else state.bests,
+                            onRecord = { onNavigate(Routes.RECORD_PR) })
+                        if (section == 0 && state.bests.size > 2) {
+                            androidx.compose.material3.TextButton({ section = 1 }) { Text("View all records") }
+                        }
+                    }
+                    if (section == 1) return@LazyColumn
 
                     val byCategory = progress.achievements.groupBy { it.category }
                     item {
@@ -109,7 +106,7 @@ fun ProgressScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Achievements", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text("Achievements", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
                             Text(
                                 "${progress.unlockedCount} / ${progress.totalAchievements} unlocked",
                                 style = MaterialTheme.typography.bodySmall,
@@ -121,8 +118,7 @@ fun ProgressScreen(
                         val list = byCategory[category].orEmpty()
                         if (list.isNotEmpty()) {
                             item {
-                                GymprCard {
-                                    SectionLabel(categoryTitle(category))
+                                Disclosure(categoryTitle(category) + "  ·  " + list.size, initiallyOpen = section == 2) {
                                     Spacer(Modifier.height(8.dp))
                                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         list.forEach { AchievementRow(it) }
@@ -141,43 +137,38 @@ fun ProgressScreen(
 @Composable
 private fun LeagueHero(progress: ProgressDto) {
     val league = progress.league
-    GymprCard(background = AccentLimeMuted) {
-        SectionLabel("Your league")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(league.name, style = MaterialTheme.typography.headlineMedium, color = AccentLime)
-            Text("${progress.points} pts", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+    GymprCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.MilitaryTech, null, Modifier.size(48.dp), tint = when (league.key) {
+                "GOLD" -> Color(0xFFE6C187)
+                "BRONZE" -> Color(0xFFCF9465)
+                else -> TextPrimary
+            })
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("${league.name} league", style = type(16, 500))
+                Text("${progress.points} pts", style = type(26, 500))
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        LinearProgressIndicator(
-            progress = { league.progress.toFloat() },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-            color = AccentLime,
-            trackColor = SurfaceCard
-        )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(12.dp))
+        LinearProgressIndicator(progress = { league.progress.toFloat() },
+            modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
+            color = AccentLime, trackColor = BorderSubtle)
+        Spacer(Modifier.height(8.dp))
         val next = league.next
-        Text(
-            text = if (next != null) "${league.pointsToNext} points to ${next.name}" else "You're in the top league",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
-        )
-
-        Spacer(Modifier.height(14.dp))
-        // The whole ladder, with the current tier lit up.
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(if (next != null) "${league.pointsToNext} points to ${next.name}" else "You're in the top league",
+            style = type(14), color = TextSecondary)
+    }
+    Disclosure("League tiers and points") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             league.ladder.forEach { tier ->
                 val reached = progress.points >= tier.min
                 val current = tier.key == league.key
                 Column(
                     modifier = Modifier
-                        .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (current) AccentLime.copy(alpha = 0.22f) else SurfaceCard)
-                        .padding(vertical = 8.dp),
+                        .padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -201,41 +192,31 @@ private fun LeagueHero(progress: ProgressDto) {
 
 @Composable
 private fun StatsRow(progress: ProgressDto) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        StatTile("PRs", "${progress.stats.prCount}", Modifier.weight(1f))
-        StatTile("Gym days", "${progress.stats.gymDays}", Modifier.weight(1f))
-        StatTile("Best streak", "${progress.streak.longest}", Modifier.weight(1f), icon = true)
-    }
-}
-
-@Composable
-private fun StatTile(label: String, value: String, modifier: Modifier, icon: Boolean = false) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(SurfaceCard)
-            .padding(12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon) {
-                Icon(Icons.Filled.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFF8A5B), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            Triple(Icons.Outlined.FitnessCenter, progress.stats.prCount, "PRs"),
+            Triple(Icons.Outlined.EventAvailable, progress.stats.gymDays, "Gym days"),
+            Triple(Icons.Outlined.LocalFireDepartment, progress.streak.longest, "Best streak")
+        ).forEach { (icon, value, label) ->
+            Column(Modifier.weight(1f).padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(value.toString(), style = type(22, 500))
+                Text(label, style = type(13), color = TextSecondary)
             }
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
         }
-        Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     }
 }
 
 @Composable
 private fun RecordsCard(bests: List<BestLift>, onRecord: () -> Unit) {
-    GymprCard {
+    Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Your records", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Text("Your records", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = TextPrimary)
             GymprButton("Record PR", onClick = onRecord)
         }
         Spacer(Modifier.height(8.dp))
@@ -258,7 +239,7 @@ private fun RecordsCard(bests: List<BestLift>, onRecord: () -> Unit) {
                         Text(
                             "${formatBest(best.value)} ${unitLabel(best.unit)}",
                             style = MaterialTheme.typography.titleMedium,
-                            color = AccentLime
+                            color = TextPrimary
                         )
                     }
                 }

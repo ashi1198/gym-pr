@@ -2,6 +2,7 @@ package com.gympr.app.ui.screens.gyms
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,13 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,11 +31,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -41,26 +50,12 @@ import com.gympr.app.network.GymDto
 import com.gympr.app.network.JoinRequestDto
 import com.gympr.app.network.MemberRowDto
 import com.gympr.app.network.MembershipDto
-import com.gympr.app.ui.components.EmptyNote
-import com.gympr.app.ui.components.GymQr
-import com.gympr.app.ui.components.GymprBottomNav
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.GymprTextField
-import com.gympr.app.ui.components.InfoBanner
-import com.gympr.app.ui.components.Pill
-import com.gympr.app.ui.components.QrCodeImage
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.components.StatusChip
-import com.gympr.app.ui.components.unitLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.SurfaceCard
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
 
 @Composable
 fun GymsScreen(
+    userName: String,
     viewModel: GymsViewModel,
     onOpenGym: (String) -> Unit,
     onNavigate: (String) -> Unit
@@ -78,21 +73,17 @@ fun GymsScreen(
                 .fillMaxSize()
                 .background(Background)
                 .padding(padding)
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = Gutter),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            item { Text("Gyms", style = MaterialTheme.typography.headlineMedium, color = TextPrimary) }
-
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.isOwner) {
-                        Pill("Manage", state.tab == GymsTab.MANAGE, { viewModel.setTab(GymsTab.MANAGE) })
-                    } else {
-                        Pill("My gym", state.tab == GymsTab.MY_GYM, { viewModel.setTab(GymsTab.MY_GYM) })
-                    }
-                    Pill("Find gyms", state.tab == GymsTab.FIND, { viewModel.setTab(GymsTab.FIND) })
-                }
+                if (state.isOwner) Masthead(userName, onNavigate, owner = true, greeting = true)
+                else Masthead("Gyms", onNavigate)
+            }
+            item {
+                val main = if (state.isOwner) GymsTab.MANAGE else GymsTab.MY_GYM
+                Tabs(listOf(if (state.isOwner) "Manage" else "My gym", "Find gyms"),
+                    if (state.tab == GymsTab.FIND) 1 else 0) { viewModel.setTab(if (it == 0) main else GymsTab.FIND) }
             }
 
             state.message?.let { message ->
@@ -165,14 +156,14 @@ private fun MembershipCard(
     onCheckIn: () -> Unit,
 ) {
     val fee = feeState(membership)
-    GymprCard {
+    Column {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+            modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "View gym", onClick = onOpen).heightIn(min = Target),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(membership.gym?.name ?: "Your gym", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text(membership.gym?.name ?: "Your gym", style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 membership.gym?.address?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
@@ -206,7 +197,7 @@ private fun MembershipCard(
             )
         }
         if (membership.feeAmount > 0) {
-            Text("Contact your gym for fee payments.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text("Contact your gym for fee payments.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
     }
 }
@@ -295,7 +286,7 @@ private fun GymResultCard(gym: GymDto, onClick: () -> Unit) {
 
 private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewModel) {
     if (state.ownedGyms.isEmpty()) {
-        item { EmptyNote("You don't own a gym yet. Create one from the backend (POST /gyms) or register as an owner with a gym name.") }
+        item { EmptyNote("There’s no gym linked to your owner account yet.") }
         return
     }
 
@@ -322,46 +313,63 @@ private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewMod
     val gym = state.ownedGyms.firstOrNull { it.id == state.selectedGymId } ?: state.ownedGyms.first()
 
     item {
-        GymprCard {
-            Text(gym.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            gym.address?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column {
-                    Text("${state.members.size}", style = MaterialTheme.typography.headlineMedium, color = AccentLime)
-                    Text("members", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        Column {
+            Text(gym.name, style = type(21, 500))
+            gym.address?.let { Text(it, style = type(14), color = TextSecondary) }
+            Spacer(Modifier.height(20.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val metrics = listOf(Triple(Icons.Outlined.People, state.members.size, "Members"),
+                    Triple(Icons.Outlined.PersonAdd, state.pendingRequests.size, "Requests"),
+                    Triple(Icons.Outlined.EventAvailable, state.todayCheckIns.size, "In today"))
+                metrics.forEach { (icon, value, label) ->
+                    Column(Modifier.weight(1f)) {
+                        Icon(icon, null, Modifier.size(22.dp), tint = TextSecondary)
+                        Spacer(Modifier.height(8.dp))
+                        Metric(value.toString(), label, Modifier.fillMaxWidth())
+                    }
                 }
-                Column {
-                    Text("${state.todayCheckIns.size}", style = MaterialTheme.typography.headlineMedium, color = AccentLime)
-                    Text("checked in today", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+        }
+    }
+    item(key = "tools-${gym.id}") {
+        var tool by rememberSaveable { mutableStateOf("") }
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OwnerTool("Gym QR code", Icons.Outlined.QrCode, AccentLime, tool == "qr",
+                    Modifier.weight(1f)) { tool = if (tool == "qr") "" else "qr" }
+                OwnerTool("Fee plans", Icons.Outlined.Layers, Ivory, tool == "plans",
+                    Modifier.weight(1f)) { tool = if (tool == "plans") "" else "plans" }
+            }
+            if (tool == "qr") {
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    QrCodeImage(content = GymQr.encode(gym.id))
                 }
-                Column {
-                    Text("${state.pendingRequests.size}", style = MaterialTheme.typography.headlineMedium, color = AccentLime)
-                    Text("waiting", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Spacer(Modifier.height(12.dp))
+                Text("Members can use Scan QR on Home to check in.", style = type(14), color = TextSecondary)
+            }
+            if (tool == "plans") {
+                Spacer(Modifier.height(16.dp))
+                if (state.plans.isEmpty()) {
+                    EmptyNote("No plans yet — add one so members can choose it when they join.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.plans.forEach { plan ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(plan.name, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text("${rupees(plan.price)} / ${plan.durationDays} ${if (plan.durationDays == 1) "day" else "days"}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(12.dp))
+                AddPlanForm(onAdd = viewModel::addPlan)
             }
         }
     }
 
     item {
-        GymprCard {
-            SectionLabel("Gym QR code")
-            Spacer(Modifier.height(8.dp))
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                QrCodeImage(content = GymQr.encode(gym.id))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Members scan this from Home → Scan QR to check in. Print it and put it at the front desk.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-        }
-    }
-
-    item {
-        GymprCard {
-            SectionLabel("Join requests")
+        Disclosure("Join requests", initiallyOpen = state.pendingRequests.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             if (state.pendingRequests.isEmpty()) {
                 EmptyNote("No requests waiting.")
@@ -388,8 +396,7 @@ private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewMod
     }
 
     item {
-        GymprCard {
-            SectionLabel("Checked in today")
+        Disclosure("Checked in today") {
             Spacer(Modifier.height(8.dp))
             if (state.todayCheckIns.isEmpty()) {
                 EmptyNote("Nobody yet.")
@@ -407,8 +414,7 @@ private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewMod
     }
 
     item {
-        GymprCard {
-            SectionLabel("Members")
+        Disclosure("Members") {
             Spacer(Modifier.height(8.dp))
             if (state.members.isEmpty()) {
                 EmptyNote("No members yet.")
@@ -420,25 +426,20 @@ private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewMod
         }
     }
 
-    item {
-        GymprCard {
-            SectionLabel("Fee plans")
-            Spacer(Modifier.height(8.dp))
-            if (state.plans.isEmpty()) {
-                EmptyNote("No plans yet — add one so members can choose it when they join.")
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.plans.forEach { plan ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(plan.name, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                            Text("${rupees(plan.price)} / ${plan.durationDays} days", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            AddPlanForm(onAdd = viewModel::addPlan)
+}
+
+@Composable
+private fun OwnerTool(title: String, icon: ImageVector, color: Color, open: Boolean,
+    modifier: Modifier, toggle: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(18.dp)).background(color).clickable(role = Role.Button, onClick = toggle)
+        .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Ink)
+            Spacer(Modifier.weight(1f))
+            Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, tint = Ink)
         }
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = type(17, 500), color = Ink)
     }
 }
 
