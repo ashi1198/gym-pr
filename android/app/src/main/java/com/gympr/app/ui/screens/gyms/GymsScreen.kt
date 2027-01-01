@@ -30,7 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -67,16 +67,7 @@ fun GymsScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
-
-    // A real gateway gives us a payment page: open it in the browser, once.
-    val uriHandler = LocalUriHandler.current
-    LaunchedEffect(state.openUrl) {
-        state.openUrl?.let { url ->
-            uriHandler.openUri(url)
-            viewModel.consumeOpenUrl()
-        }
-    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refresh() }
 
     Scaffold(
         containerColor = Background,
@@ -137,7 +128,7 @@ private fun LazyListScope.myGymItems(state: GymsUiState, viewModel: GymsViewMode
                 Text("You haven't joined a gym yet", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Find a gym, pick a plan and send a request. Once the owner approves, you can check in, pay fees and record PRs.",
+                    "Find a gym, pick a plan and send a request. Once the owner approves, you can check in and record PRs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -155,7 +146,6 @@ private fun LazyListScope.myGymItems(state: GymsUiState, viewModel: GymsViewMode
             busy = state.busyGymId == membership.gymId,
             onOpen = { onOpenGym(membership.gymId) },
             onCheckIn = { viewModel.checkIn(membership.gymId) },
-            onPay = { viewModel.payFee(membership.gymId) }
         )
     }
 
@@ -173,7 +163,6 @@ private fun MembershipCard(
     busy: Boolean,
     onOpen: () -> Unit,
     onCheckIn: () -> Unit,
-    onPay: () -> Unit
 ) {
     val fee = feeState(membership)
     GymprCard {
@@ -215,13 +204,9 @@ private fun MembershipCard(
                 enabled = fee.canCheckIn && !busy,
                 modifier = Modifier.weight(1f)
             )
-            GymprButton(
-                text = if (fee.level == FeeLevel.OK) "Renew early" else "Pay ${rupees(membership.feeAmount)}",
-                onClick = onPay,
-                enabled = !busy && membership.feeAmount > 0,
-                secondary = fee.level == FeeLevel.OK,
-                modifier = Modifier.weight(1f)
-            )
+        }
+        if (membership.feeAmount > 0) {
+            Text("Contact your gym for fee payments.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
         }
     }
 }
@@ -267,6 +252,9 @@ private fun LazyListScope.findItems(state: GymsUiState, viewModel: GymsViewModel
         item { EmptyNote("No gyms found. Try a different name or area.") }
     }
     items(state.results.size) { index -> GymResultCard(state.results[index], onClick = { onOpenGym(state.results[index].id) }) }
+    if (state.nextCursor != null) item {
+        GymprButton("Load more gyms", onClick = viewModel::moreGyms, enabled = !state.searching)
+    }
 }
 
 @Composable
@@ -321,6 +309,16 @@ private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewMod
         }
     }
 
+    items(state.proofs.size, key = { state.proofs[it].id }) { index ->
+        val proof = state.proofs[index]
+        var open by remember { mutableStateOf(false) }
+        GymprCard {
+            Text("Pending proof · " + proof.exercise + " · " + proof.value, color = TextPrimary)
+            GymprButton("Review video", onClick = { open = true })
+            if (open) ProofDialog(proof.id, viewModel) { open = false }
+        }
+    }
+
     val gym = state.ownedGyms.firstOrNull { it.id == state.selectedGymId } ?: state.ownedGyms.first()
 
     item {
@@ -342,14 +340,6 @@ private fun LazyListScope.manageItems(state: GymsUiState, viewModel: GymsViewMod
                     Text("waiting", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            // Owners train at their own gym too.
-            GymprButton(
-                text = if (state.busyGymId == gym.id) "Please wait..." else "Check in here",
-                onClick = { viewModel.checkIn(gym.id) },
-                enabled = state.busyGymId != gym.id,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 
@@ -493,5 +483,48 @@ private fun AddPlanForm(onAdd: (String, String, String) -> Unit) {
             },
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+@Composable
+private fun ProofDialog(id: String, viewModel: GymsViewModel, close: () -> Unit) {
+    val context = LocalContext.current
+    val file = remember(id) { java.io.File(context.cacheDir, "review-" + java.util.UUID.randomUUID() + ".mp4") }
+    var ready by remember(id) { mutableStateOf(false) }
+    var played by remember(id) { mutableStateOf(false) }
+    var failed by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        try {
+            failed = viewModel.loadVideo(id, file).isFailure
+            ready = !failed
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            file.delete()
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = close) {
+        GymprCard {
+            when {
+                failed -> Text("Cannot play this video. Close and retry.", color = TextPrimary)
+                !ready -> CircularProgressIndicator(color = AccentLime)
+                else -> {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(280.dp),
+                        factory = { ctx -> android.widget.VideoView(ctx).apply {
+                            setOnErrorListener { _, _, _ -> failed = true; true }
+                            setOnCompletionListener { played = true }
+                            setVideoPath(file.path)
+                            start()
+                        } },
+                        onRelease = { it.stopPlayback() }
+                    )
+                    Row {
+                        GymprButton("Approve", enabled = played, onClick = { viewModel.review(id, true); close() })
+                        GymprButton("Reject", enabled = played, onClick = { viewModel.review(id, false); close() }, secondary = true)
+                    }
+                }
+            }
+            GymprButton("Close", onClick = close, secondary = true)
+        }
     }
 }

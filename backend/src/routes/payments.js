@@ -5,86 +5,32 @@ const { getOwnedGym } = require('../lib/gymAccess');
 
 const router = express.Router();
 
-// Marks a payment paid and pushes the member's membership end date forward
-// by one plan period (30 days if the plan can't be found).
-async function markPaid(payment, transactionId) {
-  const membership = await prisma.membership.findUnique({
-    where: { gymId_memberId: { gymId: payment.gymId, memberId: payment.memberId } },
-  });
-
-  let days = 30;
-  if (membership) {
-    const plan = await prisma.membershipPlan.findFirst({
-      where: { gymId: payment.gymId, name: membership.planType },
-    });
-    if (plan) days = plan.durationDays;
-  }
-
-  const ops = [
-    prisma.payment.update({
-      where: { id: payment.id },
-      data: { status: 'paid', transactionId },
-    }),
-  ];
-  if (membership) {
-    const base = membership.endDate && membership.endDate > new Date() ? membership.endDate : new Date();
-    ops.push(
-      prisma.membership.update({
-        where: { id: membership.id },
-        data: { endDate: new Date(base.getTime() + days * 86400000), status: 'active' },
-      })
-    );
-  }
-  const [updated] = await prisma.$transaction(ops);
-  return updated;
-}
-
-// POST /payments/initiate  { gymId, method }
-// The amount comes from the member's own membership on the server — never
-// from the request — so a client can't pay ₹1 for a ₹2000 plan.
-// With DEMO_PAYMENTS=true the payment is marked paid straight away (no real
-// gateway). Real flow: create a Razorpay/Stripe order here, return its id to
-// the app, and let the gateway webhook call /confirm.
+// Payment simulation is confined to the test process. No client or owner can settle an order.
 router.post('/initiate', requireAuth, async (req, res) => {
-  const { gymId, method } = req.body;
-  if (!gymId) return res.status(400).json({ error: 'gymId is required' });
-
-  const membership = await prisma.membership.findUnique({
-    where: { gymId_memberId: { gymId, memberId: req.user.id } },
+  if (process.env.NODE_ENV !== 'test') return res.status(503).json({ error: 'Online payment is not enabled' });
+  const gymId = req.body?.gymId;
+  if (typeof gymId !== 'string' || !gymId) return res.status(400).json({ error: 'gymId required' });
+  const memberId = req.user.id;
+  const [status, data] = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Membership" WHERE "gymId" = ${gymId} AND "memberId" = ${memberId} FOR UPDATE`;
+    const m = await tx.membership.findUnique({ where: { gymId_memberId: { gymId, memberId } } });
+    if (!m || m.status !== 'active') return [403, { error: 'Membership required' }];
+    const plan = m.planId && await tx.membershipPlan.findUnique({ where: { id: m.planId } });
+    if (!plan || plan.gymId !== gymId || m.feePaise <= 0 || plan.pricePaise !== m.feePaise) {
+      return [409, { error: 'Membership plan needs review' }];
+    }
+    const pending = await tx.payment.findFirst({ where: { memberId, gymId, status: 'pending' } });
+    if (pending) return [200, pending];
+    return [201, await tx.payment.create({ data: {
+      gymId, memberId, amountPaise: m.feePaise, planId: plan.id, durationDays: plan.durationDays,
+      method: 'sandbox', status: 'pending',
+    } })];
   });
-  if (!membership) return res.status(403).json({ error: 'Join this gym before paying fees' });
-  if (!(membership.feeAmount > 0)) return res.status(400).json({ error: 'This plan has no fee to pay' });
-
-  const payment = await prisma.payment.create({
-    data: {
-      gymId,
-      memberId: req.user.id,
-      amount: membership.feeAmount,
-      method: method || 'demo',
-      status: 'pending',
-    },
-  });
-
-  if (process.env.DEMO_PAYMENTS === 'true') {
-    const paid = await markPaid(payment, `demo-${payment.id.slice(0, 8)}`);
-    return res.status(201).json(paid);
-  }
-  res.status(201).json(payment);
+  res.status(status).json(data);
 });
 
-// POST /payments/:id/confirm — stand-in for the gateway webhook. Only the gym's
-// owner may call it for now; a real webhook must verify the gateway signature
-// instead of using a login.
-router.post('/:id/confirm', requireAuth, requireRole('OWNER'), async (req, res) => {
-  const payment = await prisma.payment.findUnique({ where: { id: req.params.id } });
-  if (!payment) return res.status(404).json({ error: 'Payment not found' });
-  const gym = await getOwnedGym(req.user.id, payment.gymId);
-  if (!gym) return res.status(403).json({ error: 'Not your gym' });
-  if (payment.status === 'paid') return res.json(payment);
-
-  const updated = await markPaid(payment, req.body.transactionId || null);
-  res.json(updated);
-});
+router.post('/:id/confirm', requireAuth, (req, res) =>
+  res.status(403).json({ error: 'Payment confirmation is provider-only' }));
 
 // GET /payments/me
 router.get('/me', requireAuth, async (req, res) => {

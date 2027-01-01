@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.gympr.app.data.GymprRepository
 import com.gympr.app.data.LocalStore
+import com.gympr.app.data.TokenStore
 import com.gympr.app.ui.screens.diet.DietViewModel
 import com.gympr.app.ui.screens.gyms.GymDetailViewModel
 import com.gympr.app.ui.screens.gyms.GymsViewModel
@@ -44,11 +45,11 @@ class GymprViewModelFactory(
                 GymDetailViewModel(repository, requireToken(), gymId ?: error("gymId required")) as T
             DietViewModel::class.java -> {
                 val appContext = (context ?: error("context required")).applicationContext
-                DietViewModel(LocalStore(appContext)) as T
+                DietViewModel(LocalStore(appContext, checkNotNull(TokenStore.user(requireToken())).id)) as T
             }
             TrainViewModel::class.java -> {
                 val appContext = (context ?: error("context required")).applicationContext
-                TrainViewModel(LocalStore(appContext), appContext) as T
+                TrainViewModel(LocalStore(appContext, checkNotNull(TokenStore.user(requireToken())).id), appContext) as T
             }
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

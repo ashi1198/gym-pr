@@ -5,8 +5,8 @@ package com.gympr.app.ui.components
  * Manage); members scan it from Home. The prefix means a random QR code from
  * somewhere else is recognised and refused instead of being treated as a gym id.
  *
- * The code is the same every day, so it proves you are standing near the code,
- * not that the code is fresh. The backend still requires an active membership.
+ * The static code identifies a gym. It cannot establish physical presence.
+ * The backend still requires an active membership.
  */
 object GymQr {
     private const val PREFIX = "gympr://checkin/"
@@ -17,6 +17,6 @@ object GymQr {
     fun decode(raw: String?): String? {
         val text = raw?.trim() ?: return null
         if (!text.startsWith(PREFIX)) return null
-        return text.removePrefix(PREFIX).takeIf { it.isNotBlank() && !it.contains('/') }
+        return text.removePrefix(PREFIX).takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,100}")) }
     }
 }

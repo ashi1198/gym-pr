@@ -20,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.gympr.app.ui.components.rememberCameraAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -152,6 +153,9 @@ private fun RecordForm(state: RecordPrUiState, viewModel: RecordPrViewModel, onF
     }
 
     Spacer(Modifier.height(16.dp))
+    Text("Optional MP4, up to 60 seconds and 16 MB. " +
+        if (state.gymId == null) "Solo proof stays private." else "Your gym owner can review attached proof.",
+        style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     VideoProof(
         file = state.videoFile,
         onRecorded = viewModel::onVideoRecorded,
@@ -240,7 +244,7 @@ private fun SavedCard(saved: SavedPr, onDone: () -> Unit) {
 
 /**
  * Optional proof video, recorded with the phone's own camera app. The app hands the camera
- * app a private file to write to (through FileProvider), so no camera permission is needed.
+ * app a private file to write to through FileProvider.
  * The video is uploaded when the PR is saved.
  */
 @Composable
@@ -270,8 +274,9 @@ private fun VideoProof(
         }
     }
 
+    val record = rememberCameraAction(onError, ::startRecording)
     if (file == null) {
-        GymprButton("Record proof video (optional)", onClick = ::startRecording, secondary = true, modifier = Modifier.fillMaxWidth())
+        GymprButton("Record proof video (optional)", onClick = record, secondary = true, modifier = Modifier.fillMaxWidth())
     } else {
         GymprCard {
             Row(
@@ -284,7 +289,7 @@ private fun VideoProof(
                     Text("%.1f MB, uploads when you save".format(file.length() / 1_048_576.0), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
                 Row {
-                    TextButton(onClick = ::startRecording) { Text("Retake", color = AccentLime) }
+                    TextButton(onClick = record) { Text("Retake", color = AccentLime) }
                     TextButton(onClick = onRemove) { Text("Remove", color = TextSecondary) }
                 }
             }

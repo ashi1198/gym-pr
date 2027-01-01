@@ -62,7 +62,7 @@ jobs:
       - name: Existing regression tests
         run: npm test
       - name: Real PostgreSQL and HTTP smoke checks
-        run: node --test test/postgres-smoke.test.js test/privacy.postgres.test.js
+        run: node --test test/postgres-smoke.test.js test/privacy.postgres.test.js test/workflows.postgres.test.js test/upgrade.postgres.test.js
       - name: Dependency security gate
         run: npm audit --omit=dev --audit-level=high
 
@@ -91,6 +91,28 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - name: Reject unsafe release configuration
+        working-directory: android
+        run: |
+          for endpoint in "" "http://gympr.invalid/" "https://gympr.invalid/path/"; do
+            if ./gradlew --no-configuration-cache "-PGYMPR_API_URL=$endpoint" :app:preReleaseBuild > /tmp/gympr-check.log 2>&1; then
+              exit 1
+            fi
+            grep -Eq 'must be an HTTPS origin|release build requires' /tmp/gympr-check.log
+          done
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android critical flows with isolated fixtures
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          arch: x86_64
+          disable-animations: true
+          working-directory: android
+          script: ./gradlew --no-configuration-cache :app:connectedDebugAndroidTest
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -98,6 +120,7 @@ jobs:
           name: android-test-reports
           path: |
             android/app/build/reports/tests/
+            android/app/build/reports/androidTests/
             android/app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
           retention-days: 7

@@ -17,7 +17,19 @@ private val Context.legacyPreferences by preferencesDataStore(name = "gympr_pref
 // Only opaque handles reach screen state. A process restart requires sign-in.
 object TokenStore {
     private val lock = Mutex()
+    private val _handle = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val handle: kotlinx.coroutines.flow.StateFlow<String?> = _handle
+    @Volatile
     private var current: Pair<String, AuthResponse>? = null
+
+    fun user(handle: String) = current?.takeIf { it.first == handle }?.second?.user
+
+    suspend fun invalidate(handle: String) = lock.withLock {
+        if (current?.first == handle) {
+            current = null
+            _handle.value = null
+        }
+    }
 
     suspend fun restore(context: Context): String? {
         context.legacyPreferences.edit { it.remove(stringPreferencesKey("auth_token")) }
@@ -27,6 +39,7 @@ object TokenStore {
     suspend fun start(response: AuthResponse): AuthResponse = lock.withLock {
         val handle = UUID.randomUUID().toString()
         current = handle to response
+        _handle.value = handle
         response.copy(token = handle, refreshToken = "")
     }
 
@@ -47,6 +60,7 @@ object TokenStore {
         val session = lock.withLock {
             val saved = current?.takeIf { it.first == handle }?.second ?: return
             current = null
+            _handle.value = null
             saved
         }
         // Local sign-out succeeds even when the server cannot be reached.

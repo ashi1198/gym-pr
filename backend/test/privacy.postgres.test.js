@@ -117,7 +117,7 @@ test('HTTP access boundaries with PostgreSQL', async t => {
   await db.membership.update({ where, data: { status: 'active', endDate: new Date(time + 60000) } });
   await call('/bookings', member, 403, 'POST', slot);
   await db.membership.update({ where, data: { endDate: new Date(time + 3600000) } });
-  await db.membership.create({ data: { gymId, memberId: stranger.user.id, planType: 'Training', feeAmount: 0 } });
+  await db.membership.create({ data: { gymId, memberId: stranger.user.id, planType: 'Training', feePaise: 0 } });
   const contenders = [member, stranger];
   const results = await Promise.all(contenders.map(account => call('/bookings', account, [201, 409], 'POST', slot)));
   const index = results.findIndex(result => result.id);

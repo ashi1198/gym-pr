@@ -1,32 +1,41 @@
 package com.gympr.app.ui.components
 
-import android.content.Context
-import com.google.mlkit.common.MlKitException
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 
-/**
- * Opens Google's ready-made QR scanner screen (part of Google Play services) and
- * returns the text of the first QR code it reads. Because Google's screen does the
- * camera work, this app needs no camera permission and no CameraX code.
- *
- * It needs Google Play services, so it works on real phones and on emulators that
- * have the Play Store; on others [onError] is called.
- */
-fun startQrScan(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
-    val options = GmsBarcodeScannerOptions.Builder()
-        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-        .build()
+/** Request camera access only after the user starts a scan or records a proof. */
+@Composable
+fun rememberCameraAction(onError: (String) -> Unit, action: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) action() else onError("Camera access denied. Allow camera access in app settings to try again.")
+    }
+    return {
+        when {
+            !context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ->
+                onError("No camera detected on this device.")
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED ->
+                action()
+            else -> permission.launch(Manifest.permission.CAMERA)
+        }
+    }
+}
 
-    GmsBarcodeScanning.getClient(context, options)
-        .startScan()
-        .addOnSuccessListener { barcode ->
-            val text = barcode.rawValue
-            if (text != null) onResult(text) else onError("Couldn't read that code")
-        }
-        .addOnFailureListener { error ->
-            val cancelled = (error as? MlKitException)?.errorCode == MlKitException.CODE_SCANNER_CANCELLED
-            if (!cancelled) onError("The QR scanner isn't available on this device")
-        }
+@Composable
+fun rememberQrScanner(onResult: (String) -> Unit, onError: (String) -> Unit): () -> Unit {
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        // Back and cancellation must never trigger a check-in.
+        result.contents?.let(onResult)
+    }
+    return rememberCameraAction(onError) {
+        scanner.launch(ScanOptions().setOrientationLocked(false).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Scan your gym's check-in code").setBeepEnabled(false))
+    }
 }

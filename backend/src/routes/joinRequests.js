@@ -7,8 +7,10 @@ const router = express.Router();
 
 // POST /join-requests — a member asks to join a gym (owner approves later)
 router.post('/', requireAuth, async (req, res) => {
-  const { gymId, planId } = req.body;
-  if (!gymId) return res.status(400).json({ error: 'gymId is required' });
+  const { gymId, planId } = req.body || {};
+  if (typeof gymId !== 'string' || !gymId || (planId != null && typeof planId !== 'string')) {
+    return res.status(400).json({ error: 'Invalid gym or plan' });
+  }
 
   const gym = await prisma.gym.findUnique({ where: { id: gymId } });
   if (!gym) return res.status(404).json({ error: 'Gym not found' });
@@ -90,7 +92,8 @@ router.patch('/:id/approve', requireAuth, requireRole('OWNER'), async (req, res)
   const endDate = new Date(Date.now() + days * 86400000);
   const membershipData = {
     planType: request.plan ? request.plan.name : 'Standard',
-    feeAmount: request.plan ? request.plan.price : 0,
+    feePaise: request.plan?.pricePaise ?? 0,
+    planId: request.planId,
     startDate: new Date(),
     endDate,
     status: 'active',
@@ -98,7 +101,7 @@ router.patch('/:id/approve', requireAuth, requireRole('OWNER'), async (req, res)
 
   const [updated] = await prisma.$transaction([
     prisma.joinRequest.update({
-      where: { id: request.id },
+      where: { id: request.id, status: 'PENDING' },
       data: { status: 'APPROVED', decidedAt: new Date() },
     }),
     prisma.membership.upsert({
@@ -115,7 +118,7 @@ router.patch('/:id/reject', requireAuth, requireRole('OWNER'), async (req, res) 
   const request = await loadOwnedRequest(req, res);
   if (!request) return;
   const updated = await prisma.joinRequest.update({
-    where: { id: request.id },
+    where: { id: request.id, status: 'PENDING' },
     data: { status: 'REJECTED', decidedAt: new Date() },
   });
   res.json(updated);

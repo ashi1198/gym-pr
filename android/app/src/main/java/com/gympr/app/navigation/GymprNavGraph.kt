@@ -1,28 +1,30 @@
 package com.gympr.app.navigation
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
+import android.app.NotificationManager
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.gympr.app.data.GymprRepository
+import com.gympr.app.data.LocalStore
 import com.gympr.app.data.TokenStore
+import com.gympr.app.network.ApiService
 import com.gympr.app.network.RetrofitClient
+import com.gympr.app.reminders.ReminderScheduler
 import com.gympr.app.ui.GymprViewModelFactory
 import com.gympr.app.ui.screens.diet.DietScreen
 import com.gympr.app.ui.screens.diet.DietViewModel
@@ -43,91 +45,68 @@ import com.gympr.app.ui.screens.register.RegisterViewModel
 import com.gympr.app.ui.screens.settings.SettingsScreen
 import com.gympr.app.ui.screens.train.TrainScreen
 import com.gympr.app.ui.screens.train.TrainViewModel
-
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import retrofit2.HttpException
 
 @Composable
-fun GymprNavGraph() {
-    val navController: NavHostController = rememberNavController()
-    val repository = remember { GymprRepository(RetrofitClient.api) }
-
-    val context = LocalContext.current
-
+fun GymprNavGraph(api: ApiService = RetrofitClient.api) {
+    val context = LocalContext.current.applicationContext
+    val repository = remember(api) { GymprRepository(api) }
     val coroutineScope = rememberCoroutineScope()
-
-    var authToken by remember { mutableStateOf<String?>(null) }
-    var userName by remember { mutableStateOf("") }
-    var userRole by remember { mutableStateOf("MEMBER") }
-
-    // Whether we've finished checking for an in-memory session yet. Until
-    // this flips true, we don't know if the user should start at Login or
-    // Home -- rendering NavHost before that check completes would briefly
-    // flash the Login screen even for an already-logged-in user.
-    var startupCheckDone by remember { mutableStateOf(false) }
-
+    val authToken by TokenStore.handle.collectAsState()
+    var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        authToken = TokenStore.restore(context)
-        startupCheckDone = true
+        TokenStore.restore(context)
+        ready = true
     }
-
-    if (!startupCheckDone) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-        return
-    }
-
-    fun handleAuthSuccess(token: String, name: String) {
-        authToken = token
-        userName = name
-
-        navController.navigate(Routes.HOME) {
-            popUpTo(0) { inclusive = true } // clear Login/Register from back stack entirely
+    if (!ready) return
+    val token = authToken
+    val user = token?.let(TokenStore::user)
+    LaunchedEffect(token) {
+        if (user == null) context.getSystemService(NotificationManager::class.java).cancelAll()
+        if (user != null) {
+            val reminders = LocalStore(context, user.id).reminders.first()
+            ReminderScheduler.scheduleAll(context, reminders, user.id)
         }
     }
-
-    fun handleLogout() {
-        val previous = authToken
-        authToken = null
-        userName = ""
-        userRole = "MEMBER"
-        previous?.let { coroutineScope.launch { repository.logout(it) } }
-        navController.navigate(Routes.LOGIN) {
-            popUpTo(0) { inclusive = true }
+    // A new controller also discards saved tab stacks from the previous account.
+    key(token) {
+        SessionNavigation(repository, token, user?.name.orEmpty(), user?.role.orEmpty()) {
+            if (token != null) coroutineScope.launch { repository.logout(token) }
         }
     }
+}
 
-    // Whenever we hold a token (fresh login, or restored after activity recreation),
-    // ask the server who it belongs to. This restores the name/role that aren't
-    // stored on the phone, and logs out cleanly if the token has expired.
-    LaunchedEffect(authToken) {
-        val token = authToken ?: return@LaunchedEffect
-        repository.getMe(token)
-            .onSuccess { user ->
-                userName = user.name
-                userRole = user.role
-            }
-            .onFailure { error ->
-                if (error is HttpException && error.code() == 401) handleLogout()
-            }
-    }
-
+@Composable
+private fun SessionNavigation(
+    repository: GymprRepository,
+    authToken: String?,
+    userName: String,
+    userRole: String,
+    onLogout: () -> Unit
+) {
+    val context = LocalContext.current
+    val navController = rememberNavController()
     // Tabs switch without piling up on the back stack; everything else is a normal push.
     val navigateTo: (String) -> Unit = { route ->
-        if (route in Routes.TAB_ROUTES) {
+        if (route == Routes.HOME) {
+            navController.popBackStack(Routes.HOME, inclusive = false)
+        } else if (route in Routes.TAB_ROUTES) {
+            val saveTab = navController.currentDestination?.route in Routes.TAB_ROUTES
             navController.navigate(route) {
-                popUpTo(Routes.HOME) { saveState = true }
+                popUpTo(Routes.HOME) { saveState = saveTab }
                 launchSingleTop = true
                 restoreState = true
             }
         } else {
-            navController.navigate(route)
+            navController.navigate(route) { launchSingleTop = true }
         }
     }
 
     NavHost(
         navController = navController,
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
         startDestination = if (authToken != null) Routes.HOME else Routes.LOGIN
     ) {
 
@@ -135,7 +114,6 @@ fun GymprNavGraph() {
             val viewModel: LoginViewModel = viewModel(factory = GymprViewModelFactory(repository))
             LoginScreen(
                 viewModel = viewModel,
-                onLoginSuccess = { token, name -> handleAuthSuccess(token, name) },
                 onNavigateToRegister = { navController.navigate(Routes.REGISTER) }
             )
         }
@@ -144,7 +122,6 @@ fun GymprNavGraph() {
             val viewModel: RegisterViewModel = viewModel(factory = GymprViewModelFactory(repository))
             RegisterScreen(
                 viewModel = viewModel,
-                onRegisterSuccess = { token, name -> handleAuthSuccess(token, name) },
                 onBackToLogin = { navController.popBackStack() }
             )
         }
@@ -182,10 +159,13 @@ fun GymprNavGraph() {
             GymDetailScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
 
-        composable(Routes.TRAIN) {
-            val viewModel: TrainViewModel =
-                viewModel(factory = GymprViewModelFactory(repository, context = context))
-            TrainScreen(viewModel = viewModel, onNavigate = navigateTo)
+        listOf(Routes.TRAIN, Routes.REMINDERS).forEach { route ->
+            composable(route) {
+                val token = authToken ?: return@composable
+                val viewModel: TrainViewModel =
+                    viewModel(factory = GymprViewModelFactory(repository, token, context = context))
+                TrainScreen(viewModel, navigateTo, reminders = route == Routes.REMINDERS)
+            }
         }
 
         composable(Routes.RECORD_PR) {
@@ -200,14 +180,15 @@ fun GymprNavGraph() {
         }
 
         composable(Routes.DIET) {
+            val token = authToken ?: return@composable
             val viewModel: DietViewModel =
-                viewModel(factory = GymprViewModelFactory(repository, context = context))
+                viewModel(factory = GymprViewModelFactory(repository, token, context = context))
             DietScreen(viewModel = viewModel, onNavigate = navigateTo)
         }
 
         composable(Routes.SETTINGS) {
             SettingsScreen(
-                onLogout = { handleLogout() },
+                onLogout = onLogout,
                 onNavigate = navigateTo,
                 userName = userName,
                 userRole = userRole

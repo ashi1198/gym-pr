@@ -37,6 +37,7 @@ async function cleanup() {
   await prisma.prRecord.deleteMany({ where: either });
   await prisma.attendance.deleteMany({ where: either });
   await prisma.booking.deleteMany({ where: either });
+  await prisma.paymentEvent.deleteMany({ where: { payment: either } });
   await prisma.payment.deleteMany({ where: either });
   await prisma.joinRequest.deleteMany({ where: either });
   await prisma.membership.deleteMany({ where: either });
@@ -72,7 +73,7 @@ async function main() {
   const zone = await mkGym('FitZone Arena', '8 Ballupur Chowk, Dehradun', 30.3, 78.01, 4.1, owner2.id);
 
   const mkPlan = (gymId, name, price, durationDays, perks) =>
-    prisma.membershipPlan.create({ data: { gymId, name, price, durationDays, perks } });
+    prisma.membershipPlan.create({ data: { gymId, name, pricePaise: price * 100, durationDays, perks } });
   const ironMonthly = await mkPlan(iron.id, 'Monthly', 1200, 30, 'Full gym access, lockers');
   await mkPlan(iron.id, 'Quarterly', 3200, 90, 'Save ₹400 over monthly');
   await mkPlan(iron.id, 'Day Pass', 150, 1, 'Single visit');
@@ -97,7 +98,8 @@ async function main() {
         gymId: gym.id,
         memberId: user.id,
         planType: plan.name,
-        feeAmount: plan.price,
+        feePaise: plan.pricePaise,
+        planId: plan.id,
         startDate: daysAgo(40),
         endDate,
         status: 'active',
@@ -116,7 +118,8 @@ async function main() {
     data: {
       gymId: iron.id,
       memberId: demo.id,
-      amount: ironMonthly.price,
+      amountPaise: ironMonthly.pricePaise,
+      planId: ironMonthly.id,
       method: 'demo',
       status: 'paid',
       transactionId: 'demo-seed',
@@ -163,7 +166,7 @@ async function main() {
 
   // Attendance: the demo member is on a 6-day streak (one short of the 7-day badge)
   const attend = (user, gym, ago) =>
-    prisma.attendance.create({ data: { memberId: user.id, gymId: gym.id, scannedAt: daysAgo(ago) } });
+    prisma.attendance.create({ data: { memberId: user.id, gymId: gym.id, scannedAt: daysAgo(ago), localDay: daysAgo(ago).toISOString().slice(0, 10) } });
   for (const ago of [0, 1, 2, 3, 4, 5, 8, 9, 12, 15]) await attend(demo, iron, ago);
   for (const [u, days] of [[rohan, [0, 1, 2, 4, 6]], [priya, [1, 3, 5]], [dev, [0, 2]], [sana, [1]]]) {
     for (const ago of days) await attend(u, iron, ago);

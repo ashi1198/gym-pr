@@ -71,9 +71,9 @@ private val LOG_EXERCISES = listOf(
 )
 
 @Composable
-fun TrainScreen(viewModel: TrainViewModel, onNavigate: (String) -> Unit) {
+fun TrainScreen(viewModel: TrainViewModel, onNavigate: (String) -> Unit, reminders: Boolean = false) {
     val state by viewModel.uiState.collectAsState()
-    var section by remember { mutableStateOf(0) } // 0 = workout log, 1 = reminders
+    var section by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (reminders) 1 else 0) } // 0 = workout log, 1 = reminders
 
     Scaffold(
         containerColor = Background,

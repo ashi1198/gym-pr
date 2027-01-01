@@ -3,6 +3,7 @@ package com.gympr.app.ui.screens.gyms
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gympr.app.data.GymprRepository
+import com.gympr.app.data.TokenStore
 import com.gympr.app.network.GymDto
 import com.gympr.app.network.JoinRequestDto
 import com.gympr.app.network.MembershipDto
@@ -42,7 +43,11 @@ class GymDetailViewModel(
             val gymCall = async { repository.getGym(gymId) }
             val membershipsCall = async { repository.getMyMemberships(token) }
             val requestsCall = async { repository.getMyJoinRequests(token) }
-            val meCall = async { repository.getMe(token) }
+            val owned = async {
+                if (TokenStore.user(token)?.role == "OWNER")
+                    repository.getMyGyms(token).getOrNull()?.any { it.id == gymId } == true
+                else false
+            }
 
             val gymResult = gymCall.await()
             val gym = gymResult.getOrNull()
@@ -54,16 +59,16 @@ class GymDetailViewModel(
             }
 
             val membership = membershipsCall.await().getOrNull()
-                ?.firstOrNull { it.gymId == gymId && it.status == "active" }
+                ?.firstOrNull { it.gymId == gymId && feeState(it).canCheckIn }
             val pending = requestsCall.await().getOrNull()
                 ?.firstOrNull { it.gymId == gymId && it.status == "PENDING" }
-            val me = meCall.await().getOrNull()
+            val isOwner = owned.await()
 
             _uiState.update {
                 it.copy(
                     loading = false,
                     gym = gym,
-                    isOwner = me != null && gym.ownerId == me.id,
+                    isOwner = isOwner,
                     membership = membership,
                     pendingRequest = pending,
                     errorMessage = null

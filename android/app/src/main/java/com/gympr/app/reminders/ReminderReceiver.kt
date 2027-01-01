@@ -13,12 +13,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.gympr.app.data.LocalStore
 import com.gympr.app.data.Reminder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import com.gympr.app.data.TokenStore
 import kotlinx.serialization.json.Json
 
 private const val CHANNEL_ID = "gympr_reminders"
@@ -27,13 +23,16 @@ private const val CHANNEL_ID = "gympr_reminders"
 class ReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        val account = intent.getStringExtra(ReminderScheduler.ACCOUNT) ?: return
+        val handle = TokenStore.handle.value ?: return
+        if (TokenStore.user(handle)?.id != account) return
         val raw = intent.getStringExtra(ReminderScheduler.EXTRA_JSON) ?: return
         val reminder = runCatching {
-            Json { ignoreUnknownKeys = true }.decodeFromString(Reminder.serializer(), raw)
+            Json.decodeFromString(Reminder.serializer(), raw)
         }.getOrNull() ?: return
 
         showNotification(context, reminder)
-        if (reminder.enabled) ReminderScheduler.schedule(context, reminder)
+        if (reminder.enabled) ReminderScheduler.schedule(context, reminder, account)
     }
 
     @SuppressLint("MissingPermission") // checked just below
@@ -68,21 +67,5 @@ class ReminderReceiver : BroadcastReceiver() {
             .build()
 
         NotificationManagerCompat.from(context).notify(reminder.id.hashCode(), notification)
-    }
-}
-
-/** Alarms are wiped when the phone restarts, so put the saved ones back. */
-class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val saved = LocalStore(context.applicationContext).reminders.first()
-                ReminderScheduler.scheduleAll(context.applicationContext, saved)
-            } finally {
-                pending.finish()
-            }
-        }
     }
 }

@@ -3,11 +3,14 @@ package com.gympr.app.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gympr.app.data.GymprRepository
+import com.gympr.app.data.TokenStore
 import com.gympr.app.network.ExerciseDto
 import com.gympr.app.network.LeaderboardEntryDto
 import com.gympr.app.network.ProgressDto
 import com.gympr.app.network.friendlyMessage
 import com.gympr.app.ui.components.GymQr
+import com.gympr.app.ui.screens.gyms.feeState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,14 +47,13 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState
 
-    init {
-        refresh()
-    }
+    private var refreshJob: Job? = null
 
     /** Reloads everything. Called on first open and every time the screen comes back into view. */
     fun refresh() {
-        viewModelScope.launch {
-            val meCall = async { repository.getMe(token) }
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
+            val me = TokenStore.user(token) ?: return@launch
             val membershipsCall = async { repository.getMyMemberships(token) }
             val exercisesCall = async { repository.getExercises() }
             val progressCall = async { repository.getProgress(token) }
@@ -69,11 +71,10 @@ class HomeViewModel(
                 return@launch
             }
 
-            val me = meCall.await().getOrNull()
             val myGym = membershipsCall.await().getOrNull()
-                ?.firstOrNull { it.status == "active" }
+                ?.firstOrNull { feeState(it).canCheckIn }
             // Owners aren't members of their own gym, but it's still "their" gym on the board.
-            val ownedGym = if (me?.role == "OWNER") repository.getMyGyms(token).getOrNull()?.firstOrNull() else null
+            val ownedGym = if (me.role == "OWNER") repository.getMyGyms(token).getOrNull()?.firstOrNull() else null
             val progress = progressCall.await().getOrNull()
 
             _uiState.update { state ->
@@ -86,8 +87,8 @@ class HomeViewModel(
                 state.copy(
                     isLoading = false,
                     errorMessage = null,
-                    userId = me?.id ?: state.userId,
-                    role = me?.role ?: state.role,
+                    userId = me.id,
+                    role = me.role,
                     exercises = exercises,
                     selectedExerciseId = selected,
                     gymId = myGym?.gymId ?: ownedGym?.id,
@@ -109,13 +110,16 @@ class HomeViewModel(
         loadLeaderboard()
     }
 
+    private var leaderboardJob: Job? = null
+
     private fun loadLeaderboard() {
+        leaderboardJob?.cancel()
         val state = _uiState.value
         val exerciseId = state.selectedExerciseId ?: return
         val gymFilter = if (state.scopedToMyGym) state.gymId else null
 
         _uiState.update { it.copy(leaderboardLoading = true) }
-        viewModelScope.launch {
+        leaderboardJob = viewModelScope.launch {
             repository.getLeaderboard(token, exerciseId, gymFilter)
                 .onSuccess { entries ->
                     _uiState.update { it.copy(leaderboard = entries, leaderboardLoading = false) }
@@ -129,18 +133,6 @@ class HomeViewModel(
                     }
                 }
         }
-    }
-
-    /** Check in at my gym from the home screen. */
-    /** Check in at my own gym without scanning (used when there is no camera). */
-    fun checkIn() {
-        val gymId = _uiState.value.gymId
-        if (gymId == null) {
-            val text = if (_uiState.value.role == "OWNER") "Add a gym first, then you can check in there" else "Join a gym first — open the Gyms tab to find one"
-            _uiState.update { it.copy(message = text) }
-            return
-        }
-        checkInAt(gymId)
     }
 
     /** A QR code was scanned: it must be a gympr gym code, then we check in at that gym. */
@@ -157,8 +149,11 @@ class HomeViewModel(
         _uiState.update { it.copy(message = text) }
     }
 
+    private var checkInJob: Job? = null
+
     private fun checkInAt(gymId: String) {
-        viewModelScope.launch {
+        if (checkInJob?.isActive == true) return
+        checkInJob = viewModelScope.launch {
             repository.checkIn(token, gymId)
                 .onSuccess { record ->
                     val text = if (record.alreadyCheckedIn) "You're already checked in today" else "Checked in — keep the streak going!"

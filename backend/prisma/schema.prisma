@@ -29,6 +29,7 @@ model User {
   profilePhotoUrl String?
   createdAt       DateTime @default(now())
 
+  proofs Proof[]
   sessions AuthSession[]
   ownedGyms   Gym[]        @relation("GymOwner")
   memberships Membership[]
@@ -48,6 +49,7 @@ model Gym {
   avgRating Float    @default(0)
   createdAt DateTime @default(now())
 
+  timeZone String @default("UTC")
   bookingCapacity Int @default(0)
   owner   User   @relation("GymOwner", fields: [ownerId], references: [id])
   ownerId String
@@ -59,6 +61,9 @@ model Gym {
   payments     Payment[]
   plans        MembershipPlan[]
   joinRequests JoinRequest[]
+
+  @@index([name, id])
+  @@index([lat, lng])
 }
 
 model Membership {
@@ -71,7 +76,11 @@ model Membership {
   startDate DateTime  @default(now())
   endDate   DateTime?
   status    String    @default("active")
-  feeAmount Float
+  feePaise Int
+  planId String?
+  plan MembershipPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([memberId, gymId])
 
   @@unique([gymId, memberId])
 }
@@ -91,13 +100,17 @@ model PrRecord {
   memberId   String
   exercise   Exercise @relation(fields: [exerciseId], references: [id])
   exerciseId String
-  gym        Gym      @relation(fields: [gymId], references: [id])
-  gymId      String
+  gym        Gym?     @relation(fields: [gymId], references: [id], onDelete: Restrict)
+  gymId      String?
   value      Float
-  videoUrl   String
+  videoUrl   String @default("none")
+  proofId    String? @unique
+  proof      Proof? @relation(fields: [proofId], references: [id], onDelete: Restrict)
   recordedAt DateTime @default(now())
 
   @@index([exerciseId, value])
+  @@index([memberId, exerciseId, value])
+  @@index([gymId, exerciseId, memberId, value])
 }
 
 model Attendance {
@@ -107,6 +120,11 @@ model Attendance {
   gym       Gym      @relation(fields: [gymId], references: [id])
   gymId     String
   scannedAt DateTime @default(now())
+  localDay String
+
+  @@unique([gymId, memberId, localDay])
+  @@index([memberId, scannedAt])
+  @@index([gymId, scannedAt])
 }
 
 model Booking {
@@ -129,7 +147,13 @@ model Payment {
   memberId      String
   gym           Gym      @relation(fields: [gymId], references: [id])
   gymId         String
-  amount        Float
+  amountPaise   Int
+  planId        String?
+  plan          MembershipPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  durationDays  Int?
+  previousEnd   DateTime?
+  grantedEnd    DateTime?
+  events        PaymentEvent[]
   method        String
   status        String   @default("pending")
   transactionId String?
@@ -143,7 +167,9 @@ model MembershipPlan {
   gym          Gym      @relation(fields: [gymId], references: [id])
   gymId        String
   name         String
-  price        Float
+  pricePaise   Int
+  memberships  Membership[]
+  payments     Payment[]
   durationDays Int      @default(30)
   perks        String?
   createdAt    DateTime @default(now())
@@ -176,4 +202,25 @@ model AuthSession {
   expiresAt DateTime
   revokedAt DateTime?
   @@index([userId, expiresAt])
+}
+
+model Proof {
+  id String @id @default(uuid())
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  bytes Bytes
+  status String @default("PENDING")
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  record PrRecord?
+
+  @@index([authorId, createdAt])
+}
+
+model PaymentEvent {
+  id String @id
+  paymentId String
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  kind String
+  createdAt DateTime @default(now())
 }

@@ -24,9 +24,12 @@ fun FeeLevel.color(): Color = when (this) {
 
 fun feeState(membership: MembershipDto, now: Instant = Instant.now()): FeeState {
     if (membership.status != "active") return FeeState(FeeLevel.EXPIRED, "Inactive", false)
+    if (membership.startDate?.let { runCatching { Instant.parse(it).isAfter(now) }.getOrDefault(true) } == true) {
+        return FeeState(FeeLevel.EXPIRED, "Not started", false)
+    }
     val end = membership.endDate?.let { runCatching { Instant.parse(it) }.getOrNull() }
         ?: return FeeState(FeeLevel.OK, "Active", true)
-    if (end.isBefore(now)) return FeeState(FeeLevel.EXPIRED, "Expired — pay to renew", false)
+    if (!end.isAfter(now)) return FeeState(FeeLevel.EXPIRED, "Expired — pay to renew", false)
 
     val days = ChronoUnit.DAYS.between(now, end)
     return when {

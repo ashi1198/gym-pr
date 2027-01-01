@@ -18,6 +18,7 @@ object Routes {
 
     // Screens opened from the tabs
     const val RECORD_PR = "record_pr"
+    const val REMINDERS = "reminders"
     const val DIET = "diet"
     const val GYM_DETAIL = "gym/{gymId}"
 

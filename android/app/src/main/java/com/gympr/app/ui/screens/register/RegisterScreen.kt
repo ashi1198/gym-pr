@@ -1,6 +1,9 @@
 package com.gympr.app.ui.screens.register
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +21,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -34,16 +36,9 @@ import com.gympr.app.ui.theme.TextSecondary
 @Composable
 fun RegisterScreen(
     viewModel: RegisterViewModel,
-    onRegisterSuccess: (token: String, userName: String) -> Unit,
     onBackToLogin: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-
-    LaunchedEffect(uiState.registeredToken) {
-        val token = uiState.registeredToken
-        val name = uiState.registeredUserName
-        if (token != null && name != null) onRegisterSuccess(token, name)
-    }
 
     Column(
         modifier = Modifier
@@ -68,6 +63,7 @@ fun RegisterScreen(
             value = uiState.email,
             onValueChange = viewModel::onEmailChange,
             label = { Text("Email") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
             singleLine = true,
             colors = registerFieldColors(),
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
@@ -77,6 +73,9 @@ fun RegisterScreen(
             value = uiState.password,
             onValueChange = viewModel::onPasswordChange,
             label = { Text("Password") },
+            supportingText = { Text("Use at least 12 characters") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             singleLine = true,
             colors = registerFieldColors(),
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
