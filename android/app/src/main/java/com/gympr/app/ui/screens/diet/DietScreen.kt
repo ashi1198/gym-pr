@@ -1,20 +1,18 @@
 package com.gympr.app.ui.screens.diet
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,23 +29,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.gympr.app.R
 import com.gympr.app.data.DietProfile
 import com.gympr.app.data.FoodEntry
 import com.gympr.app.navigation.Routes
-import com.gympr.app.ui.components.EmptyNote
-import com.gympr.app.ui.components.GymprBottomNav
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.GymprTextField
-import com.gympr.app.ui.components.Pill
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.BorderSubtle
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
 
 private data class QuickFood(val name: String, val calories: Int, val protein: Double, val carbs: Double, val fat: Double)
 
@@ -72,6 +63,8 @@ private val MEALS = listOf("BREAKFAST" to "Breakfast", "LUNCH" to "Lunch", "DINN
 @Composable
 fun DietScreen(viewModel: DietViewModel, onNavigate: (String) -> Unit) {
     val state by viewModel.uiState.collectAsState()
+    var selectedFood by remember { mutableStateOf<QuickFood?>(null) }
+    var log by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -83,29 +76,40 @@ fun DietScreen(viewModel: DietViewModel, onNavigate: (String) -> Unit) {
                 .fillMaxSize()
                 .background(Background)
                 .padding(padding)
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = Gutter),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            item { Text("Diet", style = MaterialTheme.typography.headlineMedium, color = TextPrimary) }
+            item { Masthead("Diet", onNavigate, subtitle = "Fuel your training.") }
+            item { Segments(listOf("Targets", "Food log"), if (log) 1 else 0, Ivory) { selectedFood = null; log = it == 1 } }
 
-            item { TodayCard(state = state, onEdit = { editingProfile = true }) }
-
-            if (state.profile == null || editingProfile) {
+            if (log) {
+                item { AddFoodForm(selectedFood, onAdd = viewModel::addFood) }
+                item { MealsCard(foods = state.todaysFoods, onDelete = viewModel::deleteFood) }
+            } else {
+                if (editingProfile) {
+                    item { ProfileForm(initial = state.profile ?: DietProfile(), onSave = {
+                        viewModel.saveProfile(it)
+                        editingProfile = false
+                    }) }
+                    item { GymprButton("Cancel", onClick = { editingProfile = false }, secondary = true) }
+                } else {
+                    item { TodayCard(state = state, onEdit = { editingProfile = true }) }
+                }
+                item { WaterCard(glasses = state.waterGlasses, onChange = viewModel::changeWater) }
                 item {
-                    ProfileForm(
-                        initial = state.profile ?: DietProfile(),
-                        onSave = {
-                            viewModel.saveProfile(it)
-                            editingProfile = false
+                    GymprCard(background = Ivory, modifier = Modifier.clickable(role = Role.Button) { log = true }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Food log", Modifier.weight(1f), style = type(19, 500), color = Ink)
+                            Text("${state.calories} kcal  ›", color = Ink, style = type(15, 500))
                         }
-                    )
+                        val names = state.todaysFoods.map { it.name }
+                        Text(if (names.isEmpty()) "Add your first food today" else names.joinToString(limit = 3),
+                            color = Graphite, style = type(14))
+                        Spacer(Modifier.height(12.dp))
+                        FoodShortcuts { selectedFood = it; log = true }
+                    }
                 }
             }
-
-            item { WaterCard(glasses = state.waterGlasses, onChange = viewModel::changeWater) }
-            item { AddFoodForm(onAdd = viewModel::addFood) }
-            item { MealsCard(foods = state.todaysFoods, onDelete = viewModel::deleteFood) }
 
             item {
                 Text(
@@ -127,48 +131,42 @@ fun DietScreen(viewModel: DietViewModel, onNavigate: (String) -> Unit) {
 @Composable
 private fun TodayCard(state: DietUiState, onEdit: () -> Unit) {
     val targets = state.targets
+    if (targets == null) {
+        GymprCard {
+            Text("Today", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Metric("${state.calories} kcal", "Food logged", Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+            Text("Set up your profile to see daily calorie and macro targets.",
+                style = type(14), color = TextSecondary)
+            Spacer(Modifier.height(10.dp))
+            GymprButton("Set daily targets", onClick = onEdit, modifier = Modifier.fillMaxWidth())
+        }
+        return
+    }
     GymprCard {
-        SectionLabel("Today")
-        Spacer(Modifier.height(8.dp))
-        if (targets == null) {
-            Text("Set up your daily targets", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            Text(
-                "Fill in the form below and you'll see calories and macros to aim for.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-            Spacer(Modifier.height(8.dp))
-            Text("Eaten so far: ${state.calories} kcal", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-            return@GymprCard
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.weight(1f).heightIn(min = 124.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(progress = { (state.calories.toFloat() / targets.calories).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f), color = AccentLime,
+                    trackColor = BorderSubtle, strokeWidth = 6.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${state.calories}", style = type(22, 500))
+                    Text("/ ${targets.calories} kcal", color = TextSecondary, style = type(12))
+                }
+            }
+            Column(Modifier.weight(1.4f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MacroRow("Protein", state.proteinG, targets.proteinG, AccentLime)
+                MacroRow("Carbs", state.carbsG, targets.carbsG, AccentLime)
+                MacroRow("Fat", state.fatG, targets.fatG, AccentLime)
+            }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text("${state.calories}", style = MaterialTheme.typography.headlineMedium, color = AccentLime)
-            Text("of ${targets.calories} kcal", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val left = targets.calories - state.calories
+            Text(if (left >= 0) "$left kcal left" else "${-left} kcal over",
+                Modifier.weight(1f), style = type(14), color = TextSecondary)
+            GymprButton("Edit profile", onClick = onEdit, secondary = true)
         }
-        Spacer(Modifier.height(6.dp))
-        Bar(progress = state.calories.toFloat() / targets.calories, color = AccentLime)
-        val left = targets.calories - state.calories
-        Text(
-            text = if (left >= 0) "$left kcal left" else "${-left} kcal over",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-
-        Spacer(Modifier.height(12.dp))
-        MacroRow("Protein", state.proteinG, targets.proteinG, Color(0xFF7CC4FF))
-        Spacer(Modifier.height(8.dp))
-        MacroRow("Carbs", state.carbsG, targets.carbsG, Color(0xFFFFC857))
-        Spacer(Modifier.height(8.dp))
-        MacroRow("Fat", state.fatG, targets.fatG, Color(0xFFFF8A5B))
-
-        Spacer(Modifier.height(12.dp))
-        GymprButton("Edit profile", onClick = onEdit, secondary = true)
     }
 }
 
@@ -267,23 +265,31 @@ private fun ProfileForm(initial: DietProfile, onSave: (DietProfile) -> Unit) {
 @Composable
 private fun WaterCard(glasses: Int, onChange: (Int) -> Unit) {
     GymprCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.WaterDrop, null, tint = TextPrimary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 SectionLabel("Water")
-                Text("$glasses / $WATER_GOAL_GLASSES glasses", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text("$glasses / $WATER_GOAL_GLASSES glasses", style = type(14), color = TextSecondary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GymprButton("−", onClick = { onChange(-1) }, secondary = true, enabled = glasses > 0)
-                GymprButton("+ Glass", onClick = { onChange(1) })
+            IconButton(onClick = { onChange(-1) }, enabled = glasses > 0,
+                modifier = Modifier.background(BorderSubtle, CircleShape)) {
+                Icon(Icons.Outlined.Remove, "Remove a glass")
+            }
+            Spacer(Modifier.width(8.dp))
+            IconButton(onClick = { onChange(1) }, modifier = Modifier.background(BorderSubtle, CircleShape)) {
+                Icon(Icons.Outlined.Add, "Add a glass")
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Bar(progress = glasses.toFloat() / WATER_GOAL_GLASSES, color = Color(0xFF7CC4FF))
-        Text("Set a repeating water reminder in the Train tab.", style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(WATER_GOAL_GLASSES) { index ->
+                Box(Modifier.weight(1f).height(6.dp).background(
+                    if (index < glasses) AccentLime else BorderSubtle, CircleShape))
+            }
+        }
+        Text("Set a repeating water reminder in Train.", style = type(13), color = TextSecondary,
+            modifier = Modifier.padding(top = 12.dp))
     }
 }
 
@@ -292,7 +298,7 @@ private fun WaterCard(glasses: Int, onChange: (Int) -> Unit) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun AddFoodForm(onAdd: (String, String, Int, Double, Double, Double) -> Unit) {
+private fun AddFoodForm(initial: QuickFood?, onAdd: (String, String, Int, Double, Double, Double) -> Unit) {
     var meal by remember { mutableStateOf("LUNCH") }
     var name by remember { mutableStateOf("") }
     var calories by remember { mutableStateOf("") }
@@ -301,8 +307,16 @@ private fun AddFoodForm(onAdd: (String, String, Int, Double, Double, Double) -> 
     var fat by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    GymprCard {
-        SectionLabel("Log food")
+    androidx.compose.runtime.LaunchedEffect(initial) {
+        initial?.let {
+            name = it.name
+            calories = it.calories.toString()
+            protein = it.protein.toString()
+            carbs = it.carbs.toString()
+            fat = it.fat.toString()
+        }
+    }
+    Column {
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MEALS.forEach { (key, label) -> Pill(label, meal == key, { meal = key }) }
@@ -391,6 +405,23 @@ private fun MealsCard(foods: List<FoodEntry>, onDelete: (String) -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoodShortcuts(choose: (QuickFood) -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        for ((label, image) in listOf("Banana" to R.drawable.banana, "Egg" to R.drawable.egg,
+            "Oats" to R.drawable.oats, "Whey" to R.drawable.whey)) {
+            val food = QUICK_FOODS.first { it.name.startsWith(label) }
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Fill food form") {
+                choose(food)
+            }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(image), null, Modifier.size(44.dp, 37.dp))
+                Text(label, color = Ink, style = type(13, 500))
+                Text("${food.calories} kcal", color = Graphite, style = type(12))
             }
         }
     }

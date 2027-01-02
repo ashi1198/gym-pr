@@ -1,6 +1,14 @@
 package com.gympr.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.gympr.app.ui.components.AuthPage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,6 +37,32 @@ class ReviewFlowTest {
     }
 
     @Test
+    fun compactLoginSupportsLargerTextAndExplainsUnsupportedActions() {
+        ui.setContent {
+            GymprTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                    Box(Modifier.size(320.dp, 540.dp)) {
+                        AuthPage(false, "", {}, "", {}, false, null, {}, {})
+                    }
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("Email address").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Show password").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Hide password").performClick()
+        ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)).assertExists()
+        for (provider in listOf("Google", "Apple")) {
+            ui.onNodeWithContentDescription("Why $provider sign-in is unavailable").performScrollTo().performClick()
+            ui.onNodeWithText("$provider sign-in isn’t available", substring = true).assertIsDisplayed()
+            ui.onNodeWithText("Got it").performClick()
+        }
+        ui.onNodeWithText("Forgot password?").performScrollTo().performClick()
+        ui.onNodeWithText("Password recovery").assertIsDisplayed()
+        ui.onNodeWithText("Got it").performClick()
+        ui.onNodeWithText("New to GymPR? Create an account").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun loginRemindersDelayedHistoryAndLogout() {
         val id = UUID.randomUUID().toString()
         val user = UserDto(id, "Tester", "tester@example.test", "MEMBER")
@@ -54,19 +88,22 @@ class ReviewFlowTest {
             }
         } as ApiService
         ui.setContent { GymprTheme { GymprNavGraph(api) } }
-        awaitText("Welcome back")
-        ui.onNodeWithText("New here? Create an account").performClick()
+        awaitText("GymPR")
+        ui.onNodeWithText("New to GymPR? Create an account").performScrollTo().assertIsDisplayed().performClick()
+        awaitText("Join GymPR")
         val password = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         ui.onNode(password).assertExists()
-        ui.onNodeWithText("Log in", substring = true).performClick()
-        ui.onNodeWithText("Email").performTextInput(user.email)
+        ui.onNodeWithText("Already a member? Log in").performScrollTo().assertIsDisplayed().performClick()
+        awaitText("New to GymPR? Create an account")
+        ui.onNodeWithContentDescription("Email address").performTextInput(user.email)
         ui.onNode(password).performTextInput("test-password")
-        ui.onNodeWithText("Log in").performClick()
+        ui.onNodeWithTag("auth-submit").performScrollTo().assertIsDisplayed().performClick()
         awaitText("Tester")
         ui.onNodeWithContentDescription("Notifications and reminders").performClick()
         awaitText("Save reminder")
         ui.onNodeWithText("Progress").performClick()
         ui.waitUntil(20000) { history.isNotEmpty() }
+        ui.onNodeWithText("Records").performClick()
         ui.onNodeWithText("No records yet", substring = true).assertDoesNotExist()
         ui.onNodeWithText("Your records").assertDoesNotExist()
         assertEquals(1, history.size)
@@ -76,6 +113,7 @@ class ReviewFlowTest {
         awaitText("Tester")
         ui.onNodeWithText("Progress").performClick()
         ui.waitUntil(20000) { history.isNotEmpty() }
+        ui.onNodeWithText("Records").performClick()
         history.remove().resumeWithException(java.io.IOException("offline"))
         awaitText("Try again")
         ui.onNodeWithText("No records yet", substring = true).assertDoesNotExist()
@@ -85,7 +123,7 @@ class ReviewFlowTest {
         awaitText("No records yet. Set your first PR to start climbing the leagues.")
         ui.onNodeWithText("Settings").performClick()
         ui.onNodeWithText("Log out").performClick()
-        awaitText("Welcome back")
+        awaitText("GymPR")
         ui.onNode(password).assertExists()
         assertNull(TokenStore.handle.value)
     }

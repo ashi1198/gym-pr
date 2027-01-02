@@ -9,12 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,17 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.gympr.app.network.PlanDto
-import com.gympr.app.ui.components.EmptyNote
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.InfoBanner
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.components.StatusChip
-import com.gympr.app.ui.components.unitLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
 
 @Composable
 fun GymDetailScreen(viewModel: GymDetailViewModel, onBack: () -> Unit) {
@@ -42,11 +33,11 @@ fun GymDetailScreen(viewModel: GymDetailViewModel, onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(Background)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .safeDrawingPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = Gutter, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        TextButton(onClick = onBack) { Text("‹ Back", color = TextSecondary) }
+        BackAction(onBack)
 
         state.message?.let { InfoBanner(message = it, onDismiss = viewModel::dismissMessage) }
 
@@ -60,26 +51,26 @@ fun GymDetailScreen(viewModel: GymDetailViewModel, onBack: () -> Unit) {
 
             else -> {
                 Column {
-                    Text(gym.name, style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
+                    PageTitle(gym.name)
                     gym.address?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary) }
                 }
 
                 GymprCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Column {
-                            Text("${gym.memberCount}", style = MaterialTheme.typography.headlineMedium, color = AccentLime)
+                            Text("${gym.memberCount}", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                             Text("members", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         if (gym.avgRating > 0) {
                             Column {
-                                Text("★ ${"%.1f".format(gym.avgRating)}", style = MaterialTheme.typography.headlineMedium, color = AccentLime)
+                                Text("★ ${"%.1f".format(gym.avgRating)}", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
                                 Text("rating", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                         }
                     }
                     gym.topPr?.let { top ->
                         Spacer(Modifier.height(10.dp))
-                        SectionLabel("Gym record")
+                        Text("GYM RECORD", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                         Text(
                             "${top.exerciseName}: ${if (top.value % 1.0 == 0.0) top.value.toLong() else top.value} ${unitLabel(top.unit)}",
                             style = MaterialTheme.typography.bodyMedium,

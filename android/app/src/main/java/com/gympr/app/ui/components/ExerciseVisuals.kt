@@ -115,18 +115,18 @@ fun ExerciseIconBadge(name: String, size: Dp = 40.dp, modifier: Modifier = Modif
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(10.dp))
-            .background(visual.color.copy(alpha = 0.18f)),
+            .background(com.gympr.app.ui.theme.SurfaceCard),
         contentAlignment = Alignment.Center
     ) {
         if (imageRes != 0) {
             Image(
                 painter = painterResource(imageRes),
-                contentDescription = name,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Icon(visual.icon, contentDescription = name, tint = visual.color, modifier = Modifier.size(size * 0.55f))
+            Icon(visual.icon, contentDescription = null, tint = com.gympr.app.ui.theme.TextSecondary, modifier = Modifier.size(size * 0.55f))
         }
     }
 }

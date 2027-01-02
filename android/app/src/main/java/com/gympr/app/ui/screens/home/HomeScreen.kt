@@ -10,20 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -34,27 +30,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gympr.app.navigation.Routes
 import com.gympr.app.network.LeaderboardEntryDto
-import com.gympr.app.ui.components.EmptyNote
-import com.gympr.app.ui.components.GymprBottomNav
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.InfoBanner
-import com.gympr.app.ui.components.Pill
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.components.rememberQrScanner
-import com.gympr.app.ui.components.unitLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.AccentLimeMuted
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.SurfaceCard
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
 
 private val Gold = Color(0xFFFFC857)
 private val Silver = Color(0xFFC0C7CC)
@@ -81,11 +66,10 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(Background)
                 .padding(padding)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = Gutter),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            item { HomeHeader(currentUserName) { onNavigate(Routes.REMINDERS) } }
+            item { Masthead(currentUserName.ifBlank { "Athlete" }, onNavigate, owner = state.role == "OWNER", greeting = true, subtitle = state.gymName) }
 
             state.message?.let { message ->
                 item { InfoBanner(message = message, onDismiss = viewModel::dismissMessage) }
@@ -121,120 +105,75 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeHeader(name: String, onNotifications: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Welcome back", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            Text(
-                text = name.ifBlank { "Athlete" },
-                style = MaterialTheme.typography.headlineMedium,
-                color = TextPrimary
-            )
-        }
-        IconButton(onClick = onNotifications) {
-            Icon(Icons.Filled.Notifications, contentDescription = "Notifications and reminders", tint = TextSecondary)
-        }
-    }
-}
-
-@Composable
 private fun LeagueCard(state: HomeUiState, onClick: () -> Unit) {
     val progress = state.progress
-    GymprCard(
-        background = AccentLimeMuted,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
-    ) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(PanelRadius)).background(SurfaceCard)
+        .clickable(role = Role.Button, onClickLabel = "View progress", onClick = onClick)
+        .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (progress == null) {
-            Text("Your league", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+            Text("Record a PR or check in to start earning points.", style = type(15))
+            return@Row
+        }
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(progress = { progress.league.progress.toFloat() },
+                modifier = Modifier.size(68.dp), strokeWidth = 4.dp, color = AccentLime,
+                trackColor = BorderSubtle, strokeCap = StrokeCap.Round)
+            Icon(Icons.Outlined.EmojiEvents, null, Modifier.size(28.dp), tint = TextPrimary)
+        }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text("${progress.league.name} league", style = type(18, 500))
             Spacer(Modifier.height(4.dp))
-            Text("Record a PR or check in to start earning points.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            return@GymprCard
+            Text("${progress.points} pts · ${progress.streak.current} day streak", style = type(14))
+            val next = progress.league.next
+            Text(if (next == null) "Top league" else "${progress.league.pointsToNext} pts to ${next.name}",
+                style = type(13), color = TextSecondary)
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                SectionLabel("Your league")
-                Text(
-                    text = progress.league.name,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = AccentLime
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFF8A5B), modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(4.dp))
-                Text("${progress.streak.current} day streak", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        LinearProgressIndicator(
-            progress = { progress.league.progress.toFloat() },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-            color = AccentLime,
-            trackColor = SurfaceCard
-        )
-        Spacer(Modifier.height(6.dp))
-        val next = progress.league.next
-        Text(
-            text = if (next != null) "${progress.points} pts · ${progress.league.pointsToNext} to ${next.name}" else "${progress.points} pts · top league",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary
-        )
+        Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), tint = TextSecondary)
     }
 }
 
 @Composable
 private fun QuickActions(onNavigate: (String) -> Unit, onScan: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        GymprButton("Record PR", onClick = { onNavigate(Routes.RECORD_PR) }, modifier = Modifier.weight(1f))
-        GymprButton("Scan QR", onClick = onScan, secondary = true, modifier = Modifier.weight(1f))
-        GymprButton("Diet", onClick = { onNavigate(Routes.DIET) }, secondary = true, modifier = Modifier.weight(1f))
+        val shortcuts = listOf(
+            Triple("Record PR", Icons.Outlined.Add, { onNavigate(Routes.RECORD_PR) }),
+            Triple("Scan QR", Icons.Outlined.QrCodeScanner, onScan),
+            Triple("Diet", Icons.Outlined.Restaurant, { onNavigate(Routes.DIET) })
+        )
+        shortcuts.forEachIndexed { i, (label, symbol, action) ->
+            val tint = if (i == 0) Ink else TextPrimary
+            Row(Modifier.weight(listOf(1.35f, 1.12f, .85f)[i]).heightIn(min = Target)
+                .clip(RoundedCornerShape(12.dp)).background(if (i == 0) AccentLime else SurfaceCard)
+                .clickable(role = Role.Button, onClick = action).padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Icon(symbol, null, Modifier.size(19.dp), tint = tint)
+                Spacer(Modifier.width(6.dp))
+                Text(label, style = type(14, 500), color = tint)
+            }
+        }
     }
 }
 
 @Composable
 private fun LeaderboardSection(state: HomeUiState, viewModel: HomeViewModel) {
-    GymprCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Leaderboard", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-            Text(
-                text = if (state.scopedToMyGym) state.gymName.orEmpty() else "All gyms",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Leaderboard", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (state.scopedToMyGym) Text(state.gymName.orEmpty(), style = type(13), color = TextSecondary,
+                modifier = Modifier.weight(.8f, fill = false))
         }
-        Spacer(Modifier.height(10.dp))
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.exercises, key = { it.id }) { exercise ->
-                Pill(
-                    text = exercise.name,
-                    selected = exercise.id == state.selectedExerciseId,
-                    onClick = { viewModel.selectExercise(exercise.id) }
-                )
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Exercise", state.exercises.map { it.name },
+                state.exercises.indexOfFirst { it.id == state.selectedExerciseId }, Modifier.weight(1.3f)) {
+                viewModel.selectExercise(state.exercises[it].id)
+            }
+            if (state.gymId != null) {
+                Choice("Ranking", listOf("My gym", "All gyms"), if (state.showAllGyms) 1 else 0, Modifier.weight(1f)) {
+                    viewModel.setShowAllGyms(it == 1)
+                }
             }
         }
-
-        if (state.gymId != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("My gym", selected = !state.showAllGyms, onClick = { viewModel.setShowAllGyms(false) })
-                Pill("All gyms", selected = state.showAllGyms, onClick = { viewModel.setShowAllGyms(true) })
-            }
-        }
-
         Spacer(Modifier.height(12.dp))
 
         val unit = unitLabel(state.selectedExercise?.unit ?: "REPS")
@@ -278,10 +217,10 @@ private fun LeaderboardRow(rank: Int, entry: LeaderboardEntryDto, unit: String, 
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
-            modifier = Modifier.size(26.dp).clip(CircleShape).background(medal.copy(alpha = 0.2f)),
+            modifier = Modifier.size(26.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text("$rank", style = MaterialTheme.typography.labelSmall, color = medal)
+            Text("$rank", style = type(14, 500), color = medal)
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -296,7 +235,7 @@ private fun LeaderboardRow(rank: Int, entry: LeaderboardEntryDto, unit: String, 
         Text(
             text = "${formatValue(entry.value)} $unit",
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             color = if (isMe) AccentLime else TextPrimary
         )
     }

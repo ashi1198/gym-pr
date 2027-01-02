@@ -8,7 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,15 +18,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessAlarm
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,27 +49,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.gympr.app.data.Reminder
 import com.gympr.app.data.WorkoutEntry
 import com.gympr.app.navigation.Routes
-import com.gympr.app.ui.components.EmptyNote
-import com.gympr.app.ui.components.ExerciseIconBadge
-import com.gympr.app.ui.components.GymprBottomNav
-import com.gympr.app.ui.components.GymprButton
-import com.gympr.app.ui.components.GymprCard
-import com.gympr.app.ui.components.GymprTextField
-import com.gympr.app.ui.components.Pill
-import com.gympr.app.ui.components.SectionLabel
-import com.gympr.app.ui.theme.AccentLime
-import com.gympr.app.ui.theme.Background
-import com.gympr.app.ui.theme.BorderSubtle
-import com.gympr.app.ui.theme.TextPrimary
-import com.gympr.app.ui.theme.TextSecondary
+import com.gympr.app.ui.components.*
+import com.gympr.app.ui.theme.*
 import java.time.LocalDate
 import java.util.Calendar
 
@@ -84,17 +87,11 @@ fun TrainScreen(viewModel: TrainViewModel, onNavigate: (String) -> Unit, reminde
                 .fillMaxSize()
                 .background(Background)
                 .padding(padding)
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = Gutter),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            item { Text("Train", style = MaterialTheme.typography.headlineMedium, color = TextPrimary) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Workout log", section == 0, { section = 0 })
-                    Pill("Reminders", section == 1, { section = 1 })
-                }
-            }
+            item { Masthead("Train", onNavigate, portrait = true, subtitle = "Track each session.") }
+            item { Segments(listOf("Workout log", "Reminders"), section) { section = it } }
             if (section == 0) workoutItems(state.workouts, viewModel) else reminderItems(state.reminders, viewModel)
             item { Spacer(Modifier.height(16.dp)) }
         }
@@ -111,17 +108,17 @@ private fun LazyListScope.workoutItems(workouts: List<WorkoutEntry>, viewModel: 
 
     item {
         GymprCard {
-            SectionLabel("Today")
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Stat("${todays.sumOf { it.sets }}", "sets")
-                Stat("${todays.sumOf { it.totalReps }}", "reps")
-                Stat(formatKg(todays.sumOf { it.volumeKg }), "kg lifted")
+            Text("Today", style = type(15, 500))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Metric("${todays.sumOf { it.sets }}", "Sets", Modifier.weight(1f))
+                Metric("${todays.sumOf { it.totalReps }}", "Reps", Modifier.weight(1f))
+                Metric(formatKg(todays.sumOf { it.volumeKg }), "kg lifted", Modifier.weight(1.4f))
             }
         }
     }
 
-    item { AddWorkoutForm(onAdd = viewModel::addWorkout) }
+    item { AddWorkoutForm(workouts, onAdd = viewModel::addWorkout) }
 
     val byDay = workouts.sortedByDescending { it.loggedAt }.groupBy { it.date }.entries.take(7)
     if (byDay.isEmpty()) {
@@ -153,34 +150,27 @@ private fun LazyListScope.workoutItems(workouts: List<WorkoutEntry>, viewModel: 
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
-    Column {
-        Text(value, style = MaterialTheme.typography.headlineMedium, color = AccentLime)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-    }
-}
-
-@Composable
-private fun AddWorkoutForm(onAdd: (String, Int, Int, Double) -> Unit) {
+private fun AddWorkoutForm(workouts: List<WorkoutEntry>, onAdd: (String, Int, Int, Double) -> Unit) {
     var exercise by remember { mutableStateOf(LOG_EXERCISES.first()) }
     var sets by remember { mutableStateOf("3") }
     var reps by remember { mutableStateOf("10") }
     var weight by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    GymprCard {
-        SectionLabel("Log an exercise")
-        Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LOG_EXERCISES.forEach { name -> Pill(name, exercise == name, { exercise = name }) }
+    Column {
+        Text("Log an exercise", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(12.dp))
+        Choice("Exercise", LOG_EXERCISES, LOG_EXERCISES.indexOf(exercise)) { exercise = LOG_EXERCISES[it] }
+        workouts.filter { it.exerciseName == exercise }.maxByOrNull { it.loggedAt }?.let { last ->
+            val load = if (last.weightKg > 0) " · ${formatKg(last.weightKg)} kg" else ""
+            Text("Previous · ${last.sets} × ${last.reps}$load", Modifier.padding(top = 8.dp),
+                style = type(14), color = TextSecondary)
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GymprTextField(sets, { sets = it }, "Sets", Modifier.weight(1f), KeyboardType.Number)
-            GymprTextField(reps, { reps = it }, "Reps", Modifier.weight(1f), KeyboardType.Number)
-            GymprTextField(weight, { weight = it }, "Weight", Modifier.weight(1f), KeyboardType.Decimal, suffix = "kg")
-        }
-        Text("Leave weight empty for bodyweight exercises.", style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))
+        Spacer(Modifier.height(12.dp))
+        CountField("Sets", sets) { sets = it }
+        CountField("Reps", reps) { reps = it }
+        GymprTextField(weight, { weight = it }, "Weight (optional)", Modifier.fillMaxWidth(),
+            KeyboardType.Decimal, suffix = "kg")
         error?.let { Text(it, color = AccentLime, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
         Spacer(Modifier.height(10.dp))
         GymprButton(
@@ -242,7 +232,6 @@ private fun reminderIcon(type: String): ImageVector = when (type) {
     else -> Icons.Filled.AccessAlarm
 }
 
-private val DAY_LABELS = listOf("S" to Calendar.SUNDAY, "M" to Calendar.MONDAY, "T" to Calendar.TUESDAY, "W" to Calendar.WEDNESDAY, "T" to Calendar.THURSDAY, "F" to Calendar.FRIDAY, "S" to Calendar.SATURDAY)
 private val DAY_NAMES = mapOf(
     Calendar.SUNDAY to "Sun", Calendar.MONDAY to "Mon", Calendar.TUESDAY to "Tue", Calendar.WEDNESDAY to "Wed",
     Calendar.THURSDAY to "Thu", Calendar.FRIDAY to "Fri", Calendar.SATURDAY to "Sat"
@@ -279,8 +268,8 @@ private fun AddReminderForm(viewModel: TrainViewModel) {
         repeating = isRepeating
     }
 
-    GymprCard {
-        SectionLabel("New reminder")
+    Column {
+        Text("New reminder", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Gym", type == "GYM", { pickType("GYM", "Gym time", false) })
@@ -305,9 +294,16 @@ private fun AddReminderForm(viewModel: TrainViewModel) {
                 GymprTextField(minute, { minute = it }, "Minute", Modifier.weight(1f), KeyboardType.Number)
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DAY_LABELS.forEach { (text, day) ->
-                    Pill(text, day in days, { days = if (day in days) days - day else days + day })
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DAY_NAMES.forEach { (day, name) ->
+                    val active = day in days
+                    Box(Modifier.sizeIn(minWidth = Target, minHeight = Target)
+                        .background(if (active) AccentLime else SurfaceCard, CircleShape)
+                        .toggleable(active, role = Role.Checkbox) { days = if (it) days + day else days - day },
+                        contentAlignment = Alignment.Center) {
+                        Text(name, style = type(13, 600), color = if (active) Ink else TextPrimary)
+                    }
                 }
             }
             Text("No days selected means every day.", style = MaterialTheme.typography.bodySmall, color = TextSecondary, modifier = Modifier.padding(top = 4.dp))
@@ -353,3 +349,28 @@ private fun AddReminderForm(viewModel: TrainViewModel) {
 
 private fun formatKg(value: Double): String =
     if (value % 1.0 == 0.0) value.toLong().toString() else "%.1f".format(value)
+
+@Composable
+private fun CountField(label: String, value: String, change: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = type(16))
+        Row(Modifier.weight(1.8f).background(SurfaceCard, RoundedCornerShape(12.dp)),
+            verticalAlignment = Alignment.CenterVertically) {
+            val number = value.toIntOrNull()
+            IconButton(onClick = { number?.let { change((it - 1).toString()) } }, enabled = (number ?: 0) > 1) {
+                Icon(Icons.Outlined.Remove, "Decrease $label")
+            }
+            BasicTextField(value, change, Modifier.weight(1f).semantics { contentDescription = label },
+                singleLine = true, cursorBrush = SolidColor(AccentLime),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = type(17, 500).copy(color = TextPrimary, textAlign = TextAlign.Center),
+                decorationBox = { field ->
+                    Box(Modifier.fillMaxWidth().sizeIn(minHeight = Target).background(BorderSubtle),
+                        contentAlignment = Alignment.Center) { field() }
+                })
+            IconButton(onClick = { change(((number ?: 0) + 1).toString()) }, enabled = number != Int.MAX_VALUE) {
+                Icon(Icons.Outlined.Add, "Increase $label")
+            }
+        }
+    }
+}

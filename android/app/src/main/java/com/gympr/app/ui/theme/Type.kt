@@ -2,42 +2,37 @@ package com.gympr.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.sp
+import com.gympr.app.R
 
-// The Figma kit uses League Spartan for headlines and Inter for body text.
-// This starts on the system default (which renders fine everywhere with
-// zero setup) — swap FontFamily.Default below for downloaded Google Fonts
-// once you want pixel-perfect typography. See the README for how.
-private val headlineFont = FontFamily.Default
-private val bodyFont = FontFamily.Default
+@OptIn(ExperimentalTextApi::class)
+val Athletic = FontFamily(
+    *listOf(400, 500, 600, 700, 800).map { weight ->
+        Font(R.font.dm_sans, weight = FontWeight(weight),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+    }.toTypedArray()
+)
+
+fun brandType(size: Int, weight: Int = 400, leading: Int = size + 6, spacing: Float = -0.2f) =
+    TextStyle(fontFamily = Athletic, fontWeight = FontWeight(weight),
+        fontSize = size.sp, lineHeight = leading.sp, letterSpacing = spacing.sp)
+
+fun type(size: Int, weight: Int = 400, leading: Int = size + 6, spacing: Float = 0f) =
+    TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight(weight),
+        fontSize = size.sp, lineHeight = leading.sp, letterSpacing = spacing.sp)
 
 val GymprTypography = Typography(
-    headlineMedium = TextStyle(
-        fontFamily = headlineFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = bodyFont,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = bodyFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = bodyFont,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = bodyFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        letterSpacing = 0.5.sp
-    )
+    headlineLarge = type(26, 500, 32, -.5f),
+    headlineMedium = type(24, 500, 30, -.4f),
+    headlineSmall = type(21, 500, 28, -.3f),
+    titleLarge = type(19, 500, 24, -.25f),
+    titleMedium = type(16, 500, 22),
+    bodyLarge = type(16, 400, 24),
+    bodyMedium = type(15, 400, 20),
+    bodySmall = type(13, 400, 18),
+    labelLarge = type(15, 500, 20),
+    labelMedium = type(12, 500, 16),
+    labelSmall = type(12, 400, 16)
 )
