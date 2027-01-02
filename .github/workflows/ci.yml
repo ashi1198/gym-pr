@@ -111,11 +111,28 @@ jobs:
         with:
           api-level: 36
           arch: x86_64
+          target: google_apis
+          profile: pixel_6
           # Use software GLES for Compose. The default indirect renderer also initializes Vulkan.
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           working-directory: android
-          script: ./gradlew --no-configuration-cache --max-workers=2 --stacktrace :app:connectedDebugAndroidTest
+          # Match the local API 36 device but retain the compact CI viewport.
+          script: |
+            adb shell wm density 160
+            adb shell wm size 320x640
+            adb shell wm dismiss-keyguard
+            adb logcat -v brief -s TestRunner:I AndroidRuntime:E libc:F > "$RUNNER_TEMP/gympr-instrumentation.log" 2>&1 </dev/null &
+            ./gradlew --no-configuration-cache --max-workers=2 --stacktrace :app:connectedDebugAndroidTest
+      - name: Diagnose interrupted Android tests
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/gympr-instrumentation.log" ]; then
+            tail -n 80 "$RUNNER_TEMP/gympr-instrumentation.log"
+          fi
+          if [ -f /sys/fs/cgroup/memory.events ]; then
+            cat /sys/fs/cgroup/memory.events
+          fi
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
